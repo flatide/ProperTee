@@ -1,4 +1,4 @@
-# ProperTee 언어 명세 v0.37.0
+# ProperTee 언어 명세 v0.38.0
 
 ## 개요
 
@@ -361,7 +361,7 @@ person.$("na" + "me") // "Alice"
 
 `$::var`는 전역 변수를 키로 접근합니다 (`$(::var)`와 동일).
 
-존재하지 않는 프로퍼티에 접근하면 런타임 에러가 발생합니다.
+존재하지 않는 프로퍼티에 접근하면 런타임 에러가 발생합니다. `HAS_KEY`는 먼저 물어보고, `GET`은 없을 수도 있는 것을 읽습니다 — [없을 수도 있는 데이터](#없을-수도-있는-데이터) 참고.
 
 ### 객체 변경
 
@@ -1409,12 +1409,66 @@ Java에서만 매치됩니다. `a{`는 JavaScript에서 문자 그대로, Java�
 
 | 함수 | 설명 |
 |---|---|
-| `HAS_KEY(obj, key)` | `obj`에 `key`가 있으면 `true`, 없으면 `false` 반환. 두 인자 모두 필수: `obj`는 객체, `key`는 문자열이어야 합니다. |
+| `HAS_KEY(obj, key, ...)` | `obj`에 `key`가 있으면 `true`, 없으면 `false` 반환. 키를 더 주면 중첩된 데이터 안으로 하나씩 차례로 따라가며, 모두 있을 때만 `true`입니다(스펙 v0.38.0). `obj`는 객체나 배열, 키는 문자열이나 정수여야 합니다. [없을 수도 있는 데이터](#없을-수도-있는-데이터) 참고. |
+| `GET(obj, key, ...)` | `HAS_KEY`가 묻는 것을 읽습니다(스펙 v0.38.0). Result 반환: 있으면 그 자리에 있는 것 — 숫자, 문자열, 객체, 배열 등 어떤 값이든 — 을 담은 `ok`, 없으면 `error`. [없을 수도 있는 데이터](#없을-수도-있는-데이터) 참고. |
 | `KEYS(obj)` | 객체의 키를 삽입 순서대로 배열로 반환. `obj`는 객체여야 합니다. |
 | `VALUES(obj)` | 객체의 값을 삽입 순서대로 배열로 반환. |
 | `ENTRIES(obj)` | `{"key": k, "value": v}` 객체들의 배열을 삽입 순서대로 반환. |
 | `MERGE(obj1, obj2)` | 두 객체를 병합한 새 객체 반환. 키 충돌 시 `obj2` 우선. |
 | `REMOVE_KEY(obj, key)` | 지정한 키를 제거한 새 객체 반환. 키 부재 시 에러 없음. |
+
+#### 없을 수도 있는 데이터
+
+없는 멤버를 읽으면 런타임 에러이고, 숫자·불리언·`null`의 멤버를 읽는 것도 그렇습니다. 밖에서 온
+데이터 — JSON 파일, HTTP 응답 — 에는 어떤 레코드에는 있고 다음 레코드에는 없는 멤버가, 여러 단계
+아래에 흔히 있습니다. `HAS_KEY`는 먼저 물어보고, `GET`은 읽은 뒤 읽을 수 있었는지를
+알려 줍니다(스펙 v0.38.0):
+
+```
+a = {"b": {"c": 1}, "users": [{"name": "Alice"}]}
+
+HAS_KEY(a, "b", "c")                    // true
+HAS_KEY(a, "b", "c", "d")               // false: c에는 숫자가 있고, 숫자에는 멤버가 없음
+HAS_KEY(a, "b", "x", "d")               // false: b에 x가 없음
+HAS_KEY(a, "users", 1, "name")          // true
+HAS_KEY(a, "users", 2, "name")          // false: 두 번째 user가 없음
+
+c = GET(a, "b", "c") otherwise 0        // 1
+d = GET(a, "b", "c", "d") otherwise 0   // 0
+b = GET(a, "b") otherwise {}            // { "c": 1 }: 객체나 배열은 통째로 돌아옴
+```
+
+둘 다 `obj`에서 시작해 키마다 한 단계씩 따라갑니다:
+
+- **문자열 키**는 객체의 멤버를 가리킵니다.
+- **정수 키**는 1부터 센 배열의 위치입니다. 객체에서는 `obj.1`처럼 그 숫자가 이름인 멤버를
+  가리킵니다.
+- **단계가 없는 경우**는 객체에 그런 멤버가 없을 때, 배열에 그런 위치가 없을 때, 문자열 키가
+  배열을 만났을 때, 그리고 도달한 값이 객체도 배열도 아닐 때입니다. 문자열 안으로는 들어가지
+  않습니다: `a.name.1`은 문자 하나지만 `GET(a, "name", 1)`은 없는 것입니다.
+- **`null`이나 `{}`를 담은 멤버는 있는 것입니다.** 묻는 것은 멤버가 있느냐이지, 무엇을 담고
+  있느냐가 아닙니다.
+
+`HAS_KEY`는 모든 단계가 있으면 `true`입니다. `GET`은 genuine Result를 돌려줍니다: 마지막 단계가
+도달한 것을 담은 `ok`, 또는 처음으로 없는 단계를 알리는 메시지를 담은 `error`입니다. 그 자리는
+[`JSON_PARSE`가 위치를 쓰는 방식](#수와-json)으로 씁니다:
+
+```
+res = GET(a, "b", "c", "d")
+PRINT(res.ok, res.value)                    // false GET() b.c.d does not exist
+PRINT(GET(a, "users", 2, "name").value)     // GET() users.2 does not exist
+```
+
+돌아온 것은 다른 값과 같은 값입니다: 그것을 바꿔도 `a`는 바뀌지 않습니다. Result이므로
+[`otherwise`](#otherwise)로 fallback — 값, `continue`, 블록 — 을 줄 수 있고, 반드시 있어야 하는
+값은 `UNWRAP(GET(...))`으로 읽습니다.
+
+인자 자체는 데이터가 아니므로, 잘못된 인자는 다른 내장 함수처럼 런타임 에러입니다:
+
+- `obj`는 객체나 배열이어야 합니다: `GET() argument must be an object or an array`. 파싱하지 않은
+  JSON 텍스트는 이렇게 첫 실행에서 드러납니다.
+- 키는 문자열이나 정수여야 합니다: `GET() keys must be strings or integers`.
+- 키는 하나 이상 있어야 합니다.
 
 ### Result와 에러 승격
 
@@ -1792,7 +1846,7 @@ Result 객체는 3개 필드를 가집니다:
 
 스펙 v0.10.0에서 추가.
 
-**Genuine Result.** 런타임이 생성한 Result 객체 — Result를 반환하는 빌트인(`JSON_PARSE`, `SHELL`/`SHELL_CTX`, `HTTP`/`HTTP_GET`/`HTTP_POST`, 파일 I/O 그룹 — 단 일반 boolean을 반환하는 `FILE_EXISTS`와 일반 배열을 반환하는 `FILE_LINES`는 제외), 외부 함수 호출(동기·비동기, 타임아웃 에러 포함), `multi` 스레드 수집 항목 — 과 `OK`/`ERR` 생성자가 만든 Result는 *genuine Result*입니다: 런타임이 그 출처를 기억합니다. 같은 세 필드를 가진 스크립트 객체 리터럴은 일반 객체이지 genuine Result가 **아닙니다**.
+**Genuine Result.** 런타임이 생성한 Result 객체 — Result를 반환하는 빌트인(`JSON_PARSE`, `GET`, `SHELL`/`SHELL_CTX`, `HTTP`/`HTTP_GET`/`HTTP_POST`, 파일 I/O 그룹 — 단 일반 boolean을 반환하는 `FILE_EXISTS`와 일반 배열을 반환하는 `FILE_LINES`는 제외), 외부 함수 호출(동기·비동기, 타임아웃 에러 포함), `multi` 스레드 수집 항목 — 과 `OK`/`ERR` 생성자가 만든 Result는 *genuine Result*입니다: 런타임이 그 출처를 기억합니다. 같은 세 필드를 가진 스크립트 객체 리터럴은 일반 객체이지 genuine Result가 **아닙니다**.
 
 이 구별은 `TYPE_OF`(여전히 `"object"`), 표시, 동등성, JSON 직렬화에는 보이지 않습니다; 오직 `IS_RESULT`, `UNWRAP`, `otherwise`만 관찰합니다 (스펙 v0.37.0). genuine Result의 복사본(할당, 인자 전달, `PUSH`, 깊은 복사)은 genuine Result이며, 필드를 변경해도 출처는 사라지지 않습니다. 출처는 JSON을 통과하지 못합니다: `JSON_FORMAT`은 genuine Result를 일반 3필드 객체로 렌더링하고, `JSON_PARSE`된 데이터 내부에는 genuine Result가 없습니다 (`JSON_PARSE` 자체가 반환하는 래퍼 Result는 genuine입니다).
 
@@ -2006,7 +2060,8 @@ fallback        : K_CONTINUE                                 # FallbackContinue
    필드가 있는 일반 객체는 Result가 아닙니다.
 2. **try가 아님.** 왼쪽을 계산하는 동안 난 에러 — 인자, 멤버 접근, 호출한 함수의 본문 — 는 평소처럼
    실행을 멈춥니다. `READ_JSON_FILE(f).enabled otherwise false`는
-   `Property 'enabled' does not exist`로 멈춥니다.
+   `Property 'enabled' does not exist`로 멈춥니다. 없을 수도 있는 멤버는 Result를 돌려주는
+   `GET`으로 읽습니다(스펙 v0.38.0): `enabled = GET(config, "enabled") otherwise false`.
 3. **fallback은 실패했을 때만 실행됩니다.** `otherwise defaultLines()`는 읽기가 실패했을 때만
    `defaultLines`를 부릅니다. 정상적으로 돌아온 값 — `false`, `0`, `""`, `[]`, `null` — 은 실패가
    아닙니다.
@@ -2278,6 +2333,8 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 | 인자 초과 | Function 'foo' expects 2 argument(s), but 3 were provided |
 | 혼합 타입 정렬 | SORT() requires all elements to be the same type (number or string) |
 | SORT_BY 키 없음 | Property 'x' does not exist in array element at index N |
+| `HAS_KEY`/`GET`의 첫 인자가 객체도 배열도 아님 | GET() argument must be an object or an array |
+| `HAS_KEY`/`GET`의 키가 문자열도 정수도 아님 | GET() keys must be strings or integers |
 | 비배열 정렬 | SORT() requires an array argument |
 | 범위 step이 양수가 아님 | Range step must be positive |
 | 범위 경계가 숫자가 아님 | Range bounds must be numbers |
@@ -2317,6 +2374,35 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 루프 반복 상한은 언어의 일부입니다(기본 1000, 호스트 설정 가능, `infinite`로 해제 — [무한 루프](#무한-루프) 참고). 그 밖의 자원 한계 — 재귀 깊이, 메모리 — 는 **호스트/런타임 재량**입니다: 소진하면 런이 실패하지만 정확한 에러 표면은 구현 정의입니다. 스크립트는 특정 재귀 깊이에 의존하면 안 됩니다. `FILE_LINES`의 통째 사용 상한(64 MB)과 줄 길이 상한(16 MB)도 마찬가지로 호스트가 설정할 수 있는 기본값입니다([파일을 한 줄씩 처리하기](#파일을-한-줄씩-처리하기)). JSON 글은 모든 런타임에서 고정된 1000단계 깊이까지 읽습니다([JSON 글](#json-글)).
 
 ## 변경 이력
+
+### v0.38.0 — 없을 수도 있는 데이터: 키를 따라가는 `HAS_KEY`, 그리고 `GET`
+
+새 내장 함수 하나와 넓어진 `HAS_KEY`; 문법 변경 없음. `a.b.c.d`를 읽을 수 있는지 알아내려면 단계마다
+확인해야 했습니다 — `HAS_KEY(a, "b") and TYPE_OF(a.b) == "object" and …`. `HAS_KEY`는 객체 하나만
+보았고 다른 것에는 실패했으며, 없는 멤버를 읽는 것은 `otherwise`가 받지 않는 런타임 에러이기
+때문입니다.
+
+- **`HAS_KEY(obj, key, ...)`**는 여러 키를 중첩된 데이터 안으로 따라가며, 모든 단계가 있을 때만
+  `true`입니다. 숫자·문자열·불리언·`null` 안으로 들어가는 단계는 에러가 아니라 `false`입니다.
+- **`GET(obj, key, ...)`**은 같은 방식으로 읽고 Result를 돌려줍니다: 그 자리에 있는 것 — 객체와
+  배열 포함 — 을 담은 `ok`, 또는 처음으로 없는 단계를 알리는 `error`입니다
+  (`GET() b.c.d does not exist`). `otherwise`와 함께 쓰면 fallback을 주며 읽습니다:
+  `timeout = GET(config, "http", "timeout") otherwise 30`.
+- 정수 키는 배열의 위치이고, `obj`는 배열일 수 있습니다.
+- 규칙은 [없을 수도 있는 데이터](#없을-수도-있는-데이터)에 있습니다.
+
+이미 있는 `HAS_KEY` 호출에서 바뀌는 것:
+
+- 두 번째 뒤의 인자는 무시되어, `HAS_KEY(a, "b", "c")`는 `"b"`만 보고 답했습니다. 이제 그 인자들도
+  따라갑니다.
+- `obj`가 배열이거나 `key`가 정수이면 런타임 에러였습니다; 이제 답을 줍니다. 남은 두 에러는
+  `HAS_KEY() argument must be an object or an array`(전에는 `… must be an object`)와
+  `HAS_KEY() keys must be strings or integers`(전에는 `HAS_KEY() requires a string argument`)입니다.
+
+바뀌지 않는 것: 없는 멤버를 읽는 것은 여전히 런타임 에러이고, `otherwise`는 여전히 Result만 보므로
+`a.b.c.d otherwise 0`은 접근에서 멈춥니다. 호스트가 `GET`이라는 이름으로 등록한 외부 함수는 다른
+카탈로그 내장 함수처럼 새 내장 함수를 대체합니다([이름 해석](#이름-해석)). Java 25 런타임과
+JavaScript 런타임이 이를 구현합니다; 동결된 Java 7/8 런타임은 구현하지 않습니다.
 
 ### v0.37.0 — `on error`, `otherwise`, 그리고 함께 오는 규칙
 

@@ -28,7 +28,7 @@ syn keyword propertBuiltin      TO_NUMBER TO_STRING
 syn keyword propertBuiltin      PUSH POP CONCAT SLICE CHARS SORT SORT_DESC SORT_BY SORT_BY_DESC REVERSE
 syn keyword propertBuiltin      SPLIT WORDS JOIN SUBSTRING
 syn keyword propertBuiltin      MATCHES REGEX_FIND REGEX_FIND_ALL
-syn keyword propertBuiltin      UPPERCASE LOWERCASE TRIM HAS_KEY KEYS
+syn keyword propertBuiltin      UPPERCASE LOWERCASE TRIM HAS_KEY GET KEYS
 syn keyword propertBuiltin      ALIGN_LEFT ALIGN_RIGHT ALIGN_CENTER
 syn keyword propertBuiltin      MILTIME DATE TIME
 syn keyword propertBuiltin      SHELL SHELL_CTX
