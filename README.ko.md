@@ -96,9 +96,10 @@ PRINT("결과:", result.resultA.value, result.resultB.value)
 |---|---|---|---|
 | **Java** | [propertee2-java](https://github.com/flatide/propertee2-java) | Java 25 (가상 스레드 협력형 런타임) | **활성 — 레퍼런스 구현**; [TeeBox](https://github.com/flatide/TeeBox)가 사용 |
 | **JavaScript** | [propertee-js](https://github.com/flatide/propertee-js) | Node.js / 브라우저 (ES 모듈, 제너레이터 기반 동시성) | 활성 — [JavaScript 플레이그라운드](https://flatide.github.io/propertee-js/) 구동 |
+| **Rust** | [propertee2-rust](https://github.com/flatide/propertee2-rust) | Rust (단일 네이티브 바이너리 `propertee2`, async 단일 바톤 실행기, 브라우저용 `wasm32` 빌드) | 활성 — propertee2-java 0.50.0 포팅(스펙 v0.38.0), 175개 픽스처를 네이티브와 wasm 모두 통과, [온라인 플레이그라운드](https://flatide.github.io/propertee2-rust/) 구동 |
 | **Java (레거시)** | [propertee-java](https://github.com/flatide/propertee-java) | Java 7+ (Stepper 패턴, 레거시 시스템 내장) | 유지보수 — 스펙 추종(1.6.0 = 스펙 v0.13.0), 런타임 기능 추가 없음. `v1.0.0` 태그 = 동기화 전 기준선(스펙 v0.6.0) |
 
-모든 구현체는 동일한 ANTLR4 문법(`grammar/ProperTee.g4`)을 공유합니다. **propertee2-java(0.10.0), propertee-js, propertee-java(1.6.0)가 스펙 v0.13.0을 구현**합니다(`v1.0.0` 태그는 레거시 임베더용 동기화 전 스펙 v0.6.0 기준선). 컨포먼스는 픽스처 기반(`.tee` 스크립트와 byte 단위로 일치해야 하는 `.expected` 출력)으로 검증합니다 — 레퍼런스 Java 런타임은 108개 픽스처를(propertee-java도 동일한 108개 통과), JavaScript 런타임은 104개 변형 스위트를 통과합니다(SHELL·파일 I/O 등 호스트 의존 픽스처는 Java 전용이며, JS에서는 스펙의 런타임 가용성 규칙에 따라 해당 함수가 스텁으로 동작합니다).
+모든 구현체는 동일한 ANTLR4 문법(`grammar/ProperTee.g4`)을 공유합니다(Rust 구현체는 생성된 파서의 ATN을 재현하는 수작업 파서로 파싱하므로 트리와 구문 에러가 ANTLR와 같습니다). **propertee2-java(0.10.0), propertee-js, propertee-java(1.6.0)가 스펙 v0.13.0을 구현**합니다(`v1.0.0` 태그는 레거시 임베더용 동기화 전 스펙 v0.6.0 기준선). 컨포먼스는 픽스처 기반(`.tee` 스크립트와 byte 단위로 일치해야 하는 `.expected` 출력)으로 검증합니다 — 레퍼런스 Java 런타임은 108개 픽스처를(propertee-java도 동일한 108개 통과), JavaScript 런타임은 104개 변형 스위트를 통과합니다(SHELL·파일 I/O 등 호스트 의존 픽스처는 Java 전용이며, JS에서는 스펙의 런타임 가용성 규칙에 따라 해당 함수가 스텁으로 동작합니다). propertee2-rust(0.3.0)는 스펙 v0.38.0을 구현하고 propertee2-java 0.50.0과 같은 175개 픽스처를 네이티브와 wasm32 모두에서 통과합니다.
 
 ## 온라인 플레이그라운드
 
