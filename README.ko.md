@@ -2,7 +2,7 @@
 
 **ProperTee**는 프로퍼티 기반 데이터 처리를 위한 경량 스크립팅 언어입니다. 직관적인 문법, 강력한 동적 접근 패턴, 협력적 멀티스레딩을 지원하며 — 설정 관리, 데이터 변환, 호스트 애플리케이션 내장용으로 설계되었습니다.
 
-**[온라인 플레이그라운드에서 사용해보기](https://flatide.github.io/propertee-js/)**
+**[온라인 플레이그라운드에서 사용해보기](https://flatide.github.io/propertee2-rust/)**
 
 ## 특징
 
@@ -95,16 +95,16 @@ PRINT("결과:", result.resultA.value, result.resultB.value)
 | 구현체 | 저장소 | 런타임 | 상태 |
 |---|---|---|---|
 | **Java** | [propertee2-java](https://github.com/flatide/propertee2-java) | Java 25 (가상 스레드 협력형 런타임) | **활성 — 레퍼런스 구현**; [TeeBox](https://github.com/flatide/TeeBox)가 사용 |
-| **JavaScript** | [propertee-js](https://github.com/flatide/propertee-js) | Node.js / 브라우저 (ES 모듈, 제너레이터 기반 동시성) | 활성 — 온라인 플레이그라운드 구동 |
+| **JavaScript** | [propertee-js](https://github.com/flatide/propertee-js) | Node.js / 브라우저 (ES 모듈, 제너레이터 기반 동시성) | 활성 — [JavaScript 플레이그라운드](https://flatide.github.io/propertee-js/) 구동 |
 | **Java (레거시)** | [propertee-java](https://github.com/flatide/propertee-java) | Java 7+ (Stepper 패턴, 레거시 시스템 내장) | 유지보수 — 스펙 추종(1.6.0 = 스펙 v0.13.0), 런타임 기능 추가 없음. `v1.0.0` 태그 = 동기화 전 기준선(스펙 v0.6.0) |
 
 모든 구현체는 동일한 ANTLR4 문법(`grammar/ProperTee.g4`)을 공유합니다. **propertee2-java(0.10.0), propertee-js, propertee-java(1.6.0)가 스펙 v0.13.0을 구현**합니다(`v1.0.0` 태그는 레거시 임베더용 동기화 전 스펙 v0.6.0 기준선). 컨포먼스는 픽스처 기반(`.tee` 스크립트와 byte 단위로 일치해야 하는 `.expected` 출력)으로 검증합니다 — 레퍼런스 Java 런타임은 108개 픽스처를(propertee-java도 동일한 108개 통과), JavaScript 런타임은 104개 변형 스위트를 통과합니다(SHELL·파일 I/O 등 호스트 의존 픽스처는 Java 전용이며, JS에서는 스펙의 런타임 가용성 규칙에 따라 해당 함수가 스텁으로 동작합니다).
 
 ## 온라인 플레이그라운드
 
-**[https://flatide.github.io/propertee-js/](https://flatide.github.io/propertee-js/)**
+**[https://flatide.github.io/propertee2-rust/](https://flatide.github.io/propertee2-rust/)**
 
-브라우저에서 직접 ProperTee 코드를 실행할 수 있는 인터랙티브 웹 페이지입니다.
+브라우저에서 직접 ProperTee 코드를 실행할 수 있는 인터랙티브 웹 페이지입니다. WebAssembly로 컴파일한 Rust 런타임([propertee2-rust](https://github.com/flatide/propertee2-rust))으로 실행하며, 이 런타임은 컨포먼스 픽스처에서 레퍼런스 Java 런타임과 byte 단위로 같은 출력을 냅니다. JavaScript 런타임의 플레이그라운드는 [https://flatide.github.io/propertee-js/](https://flatide.github.io/propertee-js/)에 그대로 있습니다.
 
 ### 기능
 

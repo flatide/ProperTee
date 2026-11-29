@@ -2,7 +2,7 @@
 
 **ProperTee** is a lightweight scripting language for property-based data processing. It features intuitive syntax, powerful dynamic access patterns, and cooperative multithreading — designed for configuration, data transformation, and embedding in host applications.
 
-**[Try the Online Playground](https://flatide.github.io/propertee-js/)**
+**[Try the Online Playground](https://flatide.github.io/propertee2-rust/)**
 
 ## Features
 
@@ -97,16 +97,16 @@ PRINT("Results:", result.resultA.value, result.resultB.value)
 | Implementation | Repository | Runtime | Status |
 |---|---|---|---|
 | **Java** | [propertee2-java](https://github.com/flatide/propertee2-java) | Java 25 (virtual-thread cooperative runtime) | **Active — reference implementation**; consumed by [TeeBox](https://github.com/flatide/TeeBox) |
-| **JavaScript** | [propertee-js](https://github.com/flatide/propertee-js) | Node.js / browser (ES modules, generator-based concurrency) | Active — powers the online playground |
+| **JavaScript** | [propertee-js](https://github.com/flatide/propertee-js) | Node.js / browser (ES modules, generator-based concurrency) | Active — powers the [JavaScript playground](https://flatide.github.io/propertee-js/) |
 | **Java (legacy)** | [propertee-java](https://github.com/flatide/propertee-java) | Java 7+ (Stepper pattern, legacy system embedding) | Maintenance — tracks the spec (1.6.0 = spec v0.13.0); no runtime features. `v1.0.0` tag = pre-sync baseline (spec v0.6.0) |
 
 All implementations share the same ANTLR4 grammar (`grammar/ProperTee.g4`). **propertee2-java (0.10.0), propertee-js, and propertee-java (1.6.0) implement spec v0.13.0** (the `v1.0.0` tag remains the pre-sync spec v0.6.0 baseline for legacy embedders). Conformance is fixture-based — `.tee` scripts with byte-exact `.expected` outputs. The reference Java runtime passes a 108-fixture suite (propertee-java runs the same 108); the JavaScript runtime passes a 104-fixture variant (host-dependent fixtures such as SHELL and file I/O are Java-only; in JS those functions are stubs per the spec's runtime-availability rule).
 
 ## Online Playground
 
-**[https://flatide.github.io/propertee-js/](https://flatide.github.io/propertee-js/)**
+**[https://flatide.github.io/propertee2-rust/](https://flatide.github.io/propertee2-rust/)**
 
-An interactive web page where you can run ProperTee code directly in the browser.
+An interactive web page where you can run ProperTee code directly in the browser. It runs the Rust runtime ([propertee2-rust](https://github.com/flatide/propertee2-rust)) compiled to WebAssembly, which matches the reference Java runtime on the conformance fixtures byte for byte. The JavaScript runtime's playground stays at [https://flatide.github.io/propertee-js/](https://flatide.github.io/propertee-js/).
 
 ### Features
 
