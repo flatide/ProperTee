@@ -1,4 +1,4 @@
-# ProperTee Language Specification v0.39.0
+# ProperTee Language Specification v0.40.0
 
 ## Overview
 
@@ -514,9 +514,9 @@ result = add(3, 4)    // 7
 
 The value of a `return` starts on the `return` line (spec v0.37.0). Line breaks do not end statements ([Semicolons](#semicolons)), so a bare `return` would take the next line as its value — `return` with `PRINT("x")` on the next line printed `x` and returned `{}`. A `return` whose value starts on a later line is refused at load: `The value of 'return' must start on the same line`. A bare `return` still ends a block: `return` followed by `end`, `else` or `elseif`.
 
-A function exists once its definition has run: a definition is a statement that runs when the run reaches it, and a later definition of a name replaces an earlier one (stated since spec v0.37.0). The one exception is the [`on error` handler](#on-error), before which the runtime runs the root definitions the run has not reached.
+A function exists once its definition has run: a definition is a statement that runs when the run reaches it, and a later definition of a name replaces an earlier one (stated since spec v0.37.0). The one exception is the [`onerror` handler](#onerror), before which the runtime runs the root definitions the run has not reached.
 
-A function body may end with an `on stop` block (spec v0.39.0). It runs only when the function is a `multi` worker's function and `STOP_THREAD` ends that worker — see [Stopping a Thread](#stopping-a-thread).
+A function body may end with an `onstop` block (spec v0.39.0). It runs only when the function is a `multi` worker's function and `STOP_THREAD` ends that worker — see [Stopping a Thread](#stopping-a-thread).
 
 ### Arguments
 
@@ -610,7 +610,7 @@ and accepts only numeric script versions.
 
 Direct execution is unchanged: all top-level statements run. Import mode executes no top-level
 statements; it registers only function definitions directly under the source root. A module's
-`on error` handler is skipped in import mode (spec v0.37.0), and the load-time checks hold in a
+`onerror` handler is skipped in import mode (spec v0.37.0), and the load-time checks hold in a
 module as in an entry script. This lets the
 same source keep top-level self-test code without running that code when imported. Initialization
 is explicit through an ordinary function such as `file::init(...)`.
@@ -754,7 +754,7 @@ The `resultVar` receives a **map/object** containing all thread results:
 | `"running"` | `false` | `{}` |
 | `"done"` | `true` | return value |
 | `"error"` | `false` | error message string |
-| `"stopped"` | `false` | what its `on stop` block returned, or `{}` — another thread ended it (spec v0.39.0, [Stopping a Thread](#stopping-a-thread)) |
+| `"stopped"` | `false` | what its `onstop` block returned, else the stop's message — another thread ended it (spec v0.39.0, [Stopping a Thread](#stopping-a-thread)) |
 
 The collection is pre-built at spawn time with `"running"` entries. As threads complete, entries are updated in-place. After the multi block ends, all entries will be `"done"`, `"error"` or `"stopped"`.
 
@@ -963,7 +963,7 @@ genuine Result and keeps its `status`/`ok` fields unchanged, but replaces that c
 
 Added in spec v0.39.0. A thread can end other threads of its `multi` block. When one job fails,
 the jobs that depend on it need not start, and one that is already running can be ended.
-`STOP_THREAD` lets the thread clean up first, in its function's `on stop` block; `KILL_THREAD`
+`STOP_THREAD` lets the thread clean up first, in its function's `onstop` block; `KILL_THREAD`
 ends it without the block.
 
 ```
@@ -973,8 +973,8 @@ function counter() do
         i = i + 1
         SLEEP(1000)
     end
-    on stop do
-        PRINT("counted", i)
+    onstop how do
+        PRINT("counted", i, "-", how.message)
         return i
     end
 end
@@ -989,58 +989,80 @@ multi result do
     thread c: counter()
     thread j: job()
 end
-PRINT(result.c.status, result.c.value)   // "counted 4", then "stopped 4"
+PRINT(result.c.status, result.c.value)   // "counted 4 - Stopped by thread 'j'", then "stopped 4"
 ```
 
-**`STOP_THREAD(key, ...)` and `KILL_THREAD(key, ...)`**
+**`STOP_THREAD(keys, [reason])` and `KILL_THREAD(keys, [reason])`**
 
-- Each key names a thread of the block by its key in the result collection: `"c"`, or `"#1"` for
-  the first unnamed thread. A key is a string or an integer; an integer names the thread whose key
-  is its digits, as `thread 42:` and `thread $n:` make them.
+```
+STOP_THREAD("c")
+STOP_THREAD(["report", "export"], "disk full")
+```
+
+- `keys` is one key or an array of keys (spec v0.40.0). A key names a thread of the block by its
+  key in the result collection: `"c"`, or `"#1"` for the first unnamed thread. It is a string or an
+  integer; an integer names the thread whose key is its digits, as `thread 42:` and `thread $n:`
+  make them.
+- The threads of one call are stopped at the same moment. A loop of calls is not the same: other
+  threads run between two calls, and a slot that a stopped thread frees can admit a waiting thread
+  under `limit` before the loop reaches it — so stop several threads with one array.
+- `reason`, optional, is the stop's message, written as `PRINT` writes it (spec v0.40.0). Without
+  one, the message says who stopped the thread: `Stopped by thread 'k'` (the caller, the thread
+  itself included), `Stopped by the monitor` or `Stopped by the host`. The thread's `onstop` block
+  and its entry both carry the message.
 - They work in a `multi` worker and in a monitor body. A worker names the threads of the block
   that started it, itself included; a monitor names the workers of its own block. Elsewhere — the
-  main thread, a setup phase it runs, the `on error` handler — they are a runtime error:
+  main thread, a setup phase it runs, the `onerror` handler — they are a runtime error:
   `STOP_THREAD() can only be used in a multi worker or monitor`.
 - Every key is checked before any thread is touched. A key that names no thread of the block is a
-  runtime error: `STOP_THREAD() no thread 'x' in this multi block`.
+  runtime error: `STOP_THREAD() no thread 'x' in this multi block`. So are no key, an empty array,
+  and a third argument: `STOP_THREAD() requires a thread key or an array of keys`,
+  `STOP_THREAD() requires at least one thread key`, `STOP_THREAD() takes at most 2 arguments`.
 - They return `{}` and do not wait: the caller goes on, and each thread ends as below.
 
 | The thread | `STOP_THREAD` | `KILL_THREAD` |
 |---|---|---|
 | Has ended | Nothing happens | Nothing happens |
 | Waits for its turn under `limit` | Ends now and never starts | Ends now and never starts |
-| Runs | Ends at its next stop point, after its `on stop` block | Ends at its next stop point |
-| Runs its `on stop` block | Nothing happens | The block ends at its next stop point |
+| Runs | Ends at its next stop point, after its `onstop` block | Ends at its next stop point |
+| Runs its `onstop` block | Nothing happens | The block ends at its next stop point |
 
 - **Stop points.** A thread ends at the end of a statement or of a loop iteration, or at a wait: a
   `SLEEP` ends at once, and a `SHELL` command is killed. A call to `HTTP`, a file built-in or a
   host function finishes first, and the thread ends when it returns; what it returned is dropped.
 - **The entry** becomes `{status: "stopped", ok: false, value: ...}`. The value is what the
-  `on stop` block returned, or `{}`. Nothing is reported, unlike a worker's error, and the run goes
-  on. `otherwise` takes the entry as a failure, as it takes an `"error"` entry.
+  `onstop` block returned; when it returned nothing (`{}`), and for a thread that ran no block — one
+  killed, one stopped before it started, one whose function has no `onstop` — it is the stop's
+  message (spec v0.40.0; it was `{}`). So, like an `"error"` entry, the entry says why. Nothing is
+  reported, unlike a worker's error, and the run goes on. `otherwise` takes the entry as a failure,
+  as it takes an `"error"` entry, and `err.message` is the message.
 - **A thread waiting at a `multi` block of its own** passes the stop — `STOP_THREAD` or
-  `KILL_THREAD` — to that block's workers, and ends once they have ended. The block's watchdog runs
+  `KILL_THREAD` — to that block's workers, and ends once they have ended. They get the same reason;
+  without one, their message is `Stopped because thread 'k' was stopped`. The block's watchdog runs
   its final iteration as always, and the block's result variable is not set.
 - **Itself.** A worker that names itself ends at its next stop point: right after the call.
 - **From the host.** A host can stop or kill one worker the same way from outside the script —
-  TeeBox's thread table does. The worker ends as above, its `on stop` block and its entry included.
+  TeeBox's thread table does. The worker ends as above, its `onstop` block and its entry included.
   The main thread is no worker: the host stops the whole run its own way.
 
-**`on stop`**
+**`onstop`**
 
 ```
 function name(...) do
     ...
-    on stop do
+    onstop how do
         ...                  // clean up; `return value` gives the entry its value
     end
 end
 ```
 
-- `on stop do ... end` is the last statement of a function body, once at most. `stop` is not a
-  reserved word: like `error`, it means something only after `on`. Anywhere else `on stop` is
-  refused at load: `'on stop' must come at the end of a function`,
-  `A function can have only one 'on stop'`.
+- `onstop name do ... end` is the last statement of a function body, once at most. `onstop` is one
+  word, a reserved word (spec v0.40.0; it was `on stop` in v0.39.0); `on` and `stop` are ordinary
+  names. Anywhere else `onstop` is refused at load: `'onstop' must come at the end of a function`,
+  `A function can have only one 'onstop'`.
+- **The name** receives an object whose `message` is the stop's message: the reason the stop gave,
+  or who stopped the thread (above). It may be left out — `onstop do ... end`. The name is a local
+  of the function, set as the block starts. Fields may be added later, never removed.
 - **When it runs.** The block runs when `STOP_THREAD` ends a thread whose function is this one —
   the function its `thread` statement names — after the function has begun. `KILL_THREAD` does not
   run it. A function called the ordinary way never runs it, on any thread, and reaching it in the
@@ -1058,7 +1080,7 @@ end
   the entry stays `"stopped"`, with the value `{}`.
 - **Not `finally`.** A thread that returns, or ends in an error, does not run it.
 - **A stop of the whole run** — the host's time limit, the user's Stop, the debugger's Quit — runs
-  no `on stop` block: it ends every thread at once, as before, a thread in its block included.
+  no `onstop` block: it ends every thread at once, as before, a thread in its block included.
 - `debug` statements and breakpoints in the block act as in other worker code.
 
 ### Sequential Multi Blocks
@@ -1604,7 +1626,7 @@ The arguments themselves are not data, and a wrong one is a runtime error, as wi
 
 ### Results and Error Escalation
 
-Added in spec v0.10.0. See [Genuine Results, `FAIL`, and `UNWRAP`](#genuine-results-fail-and-unwrap) for the semantics, and [Handling Failures](#handling-failures) for how `UNWRAP` works beside `otherwise` and `on error` (spec v0.37.0).
+Added in spec v0.10.0. See [Genuine Results, `FAIL`, and `UNWRAP`](#genuine-results-fail-and-unwrap) for the semantics, and [Handling Failures](#handling-failures) for how `UNWRAP` works beside `otherwise` and `onerror` (spec v0.37.0).
 
 | Function | Description |
 |---|---|
@@ -1840,8 +1862,8 @@ is empty or contains `/` is an error Result, as is one that is not well formed (
 
 | Function | Description |
 |---|---|
-| `STOP_THREAD(key, ...)` | Ends threads of the `multi` block, each after its function's `on stop` block (spec v0.39.0). In a worker or a monitor only; returns `{}`. See [Stopping a Thread](#stopping-a-thread). |
-| `KILL_THREAD(key, ...)` | Ends threads of the `multi` block without their `on stop` blocks (spec v0.39.0). |
+| `STOP_THREAD(keys, [reason])` | Ends threads of the `multi` block — one key or an array of keys — each after its function's `onstop` block (spec v0.39.0). `reason` is the stop's message (spec v0.40.0). In a worker or a monitor only; returns `{}`. See [Stopping a Thread](#stopping-a-thread). |
+| `KILL_THREAD(keys, [reason])` | Ends threads of the `multi` block without their `onstop` blocks (spec v0.39.0). |
 
 ### Shell
 
@@ -2106,7 +2128,7 @@ if x == 10 then    // 'if' is not available in this environment — the whole sc
 end
 ```
 
-Keywords that can be hidden: `if`, `loop`, `function`, `multi`, `thread`, `debug`. Hiding `if` covers the whole `if`/`elseif`/`else` statement. `on` and `otherwise` cannot be hidden: what a handler or a fallback runs stays under the host's restrictions.
+Keywords that can be hidden: `if`, `loop`, `function`, `multi`, `thread`, `debug`. Hiding `if` covers the whole `if`/`elseif`/`else` statement. `onerror`, `onstop` and `otherwise` cannot be hidden: what a handler or a fallback runs stays under the host's restrictions.
 
 **Ignored functions** make a script that calls the function refuse to run:
 
@@ -2117,14 +2139,14 @@ x = SHELL("echo hello")   // 'SHELL' is not available in this environment — th
 
 Both built-in and external functions can be ignored. The check applies to normal function calls and to function calls inside multi block `thread` spawns. Each name is blocked on its own: ignoring `PRINT` leaves `PRINTF` available, so a host that wants no script output ignores both.
 
-**Load-time rejection (spec v0.14.0).** A script that names *any* blocked construct — a hidden keyword or an ignored-function call, **anywhere in the source, dead branches included** — does not run at all. The run is refused **before the first statement executes**, failing on the **first violation in document order** with `Runtime Error at line L:C: 'X' is not available in this environment`. Nothing before the offending construct runs — no output, no side effects — so in the examples above `x = 10` never executes. Because the check scans the whole tree, a blocked construct in an untaken branch (`if false then SHELL(...) end`) still refuses the script, and a blocked function reached only through a `thread` spawn (`thread a: blocked_fn()`) is rejected at load rather than inside the worker (this supersedes the spec v0.13.0 worker-containment behavior — the worker is never reached). The language has no indirect calls (call sites are literal names) and its keywords are static, so this scan is exact. The load-time checks of spec v0.37.0 — a misplaced `on error`, a `return` value on a later line, a `break` or `continue` outside a loop — refuse a script the same way, and the first violation in document order across both kinds is the one reported.
+**Load-time rejection (spec v0.14.0).** A script that names *any* blocked construct — a hidden keyword or an ignored-function call, **anywhere in the source, dead branches included** — does not run at all. The run is refused **before the first statement executes**, failing on the **first violation in document order** with `Runtime Error at line L:C: 'X' is not available in this environment`. Nothing before the offending construct runs — no output, no side effects — so in the examples above `x = 10` never executes. Because the check scans the whole tree, a blocked construct in an untaken branch (`if false then SHELL(...) end`) still refuses the script, and a blocked function reached only through a `thread` spawn (`thread a: blocked_fn()`) is rejected at load rather than inside the worker (this supersedes the spec v0.13.0 worker-containment behavior — the worker is never reached). The language has no indirect calls (call sites are literal names) and its keywords are static, so this scan is exact. The load-time checks of spec v0.37.0 — a misplaced `onerror` (or `onstop`), a `return` value on a later line, a `break` or `continue` outside a loop — refuse a script the same way, and the first violation in document order across both kinds is the one reported.
 
 The same scan is also exposed as a **host API** that returns *all* violations at once — `Engine.validate(source)` in the reference runtime, `interpreter.validate(tree)` in propertee-java, `visitor.validate(tree)` in propertee-js — each yielding one `line L:C: 'X' is not available in this environment` entry per hidden-keyword construct and ignored-function call, for hosts that want to inspect a script (e.g. report every problem in an editor) without running it.
 
 ## Handling Failures
 
 Added in spec v0.37.0. A failure reaches a script in one of two ways, and each has its own tool.
-A failure nobody planned for stops the run, and `on error` gives the script one place to log,
+A failure nobody planned for stops the run, and `onerror` gives the script one place to log,
 notify and report just before the run ends. A failure the script expects is handled on its own
 line, and `otherwise` says what to use or do instead. `UNWRAP` stays beside them:
 
@@ -2132,13 +2154,13 @@ line, and `otherwise` says what to use or do instead. `UNWRAP` stays beside them
 |---|---|---|
 | `UNWRAP` | A value that must be there: its value, or the run stops | Anywhere in an expression |
 | `otherwise` | A failure the script expects: what to use or do instead | At the end of a statement |
-| `on error` | What to do when the run stops | Once, right after the imports |
+| `onerror` | What to do when the run stops | Once, right after the imports |
 
 ```
-on error do
-    PRINT("Job failed:", _ERROR.message, "at line", _ERROR.line)
-    APPEND_FILE("/logs/job.log", DATE() + " " + _ERROR.message + "\n")
-    return {"failed": true, "reason": _ERROR.message}
+onerror failure do
+    PRINT("Job failed:", failure.message, "at line", failure.line)
+    APPEND_FILE("/logs/job.log", DATE() + " " + failure.message + "\n")
+    return {"failed": true, "reason": failure.message}
 end
 
 input = _ARGS.1
@@ -2267,26 +2289,25 @@ A `return` after `otherwise` takes its value from the same line: `otherwise retu
 statement on the next line is refused at load ([Return Values](#return-values)) — write
 `otherwise return {}`, or end the block there.
 
-### `on error`
+### `onerror`
 
 ```
-on error do
-    PRINT("Job failed:", _ERROR.message)
+onerror failure do
+    PRINT("Job failed:", failure.message)
     return {"failed": true}
 end
 ```
 
 **Syntax and placement.**
 
-- `on error do ... end`. `on` is a reserved word; `error` is not — it means something only after
-  `on`, so a variable named `error` still works. After `on` comes `error` or, at the end of a
-  function, `stop` ([Stopping a Thread](#stopping-a-thread), spec v0.39.0).
+- `onerror name do ... end`. `onerror` is one word, a reserved word (spec v0.40.0; it was
+  `on error` from v0.37.0). The name receives the error; it may be left out —
+  `onerror do ... end` — when the handler does not need it. `on` and `error` are ordinary names.
 - At most one handler, at the top level, right after the imports. The grammar accepts it as a
   statement, and a load-time check refuses it anywhere else, so the user gets a plain message
   rather than a parser's:
-  - `'on error' must come right after the imports`
-  - `A script can have only one 'on error'`
-  - `Expected 'error' or 'stop' after 'on'`
+  - `'onerror' must come right after the imports`
+  - `A script can have only one 'onerror'`
 - In import mode the handler is skipped, like all top-level code. A module run directly uses its
   own handler.
 
@@ -2297,7 +2318,7 @@ end
 | A runtime error while the script runs — a built-in, an operator, an undefined name, the loop limit, `FAIL`, `UNWRAP` | Runs |
 | An error inside an `otherwise` block | Runs |
 | A failure taken by `otherwise` | Does not run — it never became an error |
-| An error inside an imported function | Runs; `_ERROR.source` names the module |
+| An error inside an imported function | Runs; the error's `source` names the module |
 | An error in a `multi` setup phase, or after the block | Runs |
 | A worker's error, a monitor iteration's error | Does not run — collected and reported as before |
 | A worker ended by `STOP_THREAD` or `KILL_THREAD` (spec v0.39.0) | Does not run — its entry reads `"stopped"` |
@@ -2309,7 +2330,7 @@ end
 
 The handler runs at most once per run.
 
-**`_ERROR`.**
+**The error.** The name after `onerror` receives an object:
 
 | Field | Value |
 |---|---|
@@ -2317,11 +2338,13 @@ The handler runs at most once per run.
 | `line`, `column` | Where the error happened, as the error report gives it — both counted from 1; for a built-in's error, the position of the call |
 | `source` | The source id — the entry script's or the module's |
 
-- `_ERROR` is set as a global just before the handler runs, replacing any global of that name.
-  Outside the handler it is an ordinary name. As a global it comes before a host property of the
-  same name in the lookup order, so a caller cannot hide the error.
-- In a function called from the handler it is `::_ERROR`, as with `_ARGS`. Passing it reads
-  better: `notify(_ERROR)`.
+- The handler is top-level code, so the name is a global, set just before the handler runs and
+  replacing any global of that name — the loop-variable rule. As a global it comes before a host
+  property of the same name in the lookup order, so a caller cannot hide the error.
+- A function the handler calls reaches it as `::failure`; passing it reads better:
+  `notify(failure)`.
+- The runtime sets no other name: `_ERROR`, which held the error until spec v0.40.0, is an ordinary
+  name.
 - Fields may be added in later versions, never removed or renamed.
 
 **Rules.**
@@ -2360,8 +2383,8 @@ The handler runs at most once per run.
 **What the host gets.**
 
 - A run ends in one of three ways. It **completes**, with the value it returned. It **fails**,
-  with the original error — `message`, `line`, `column` and `source`, as in `_ERROR` — and how the
-  handler ended: the value it returned (`{}` without a `return`), its error, or the stop that
+  with the original error — `message`, `line`, `column` and `source`, as the handler's name has
+  them — and how the handler ended: the value it returned (`{}` without a `return`), its error, or the stop that
   ended it. Or the host **stops** it.
 - **Failed or stopped is settled once, when the error happens.** With no stop asked for yet, the
   run has failed; a stop asked for later still ends the handler and whatever the run has running,
@@ -2380,7 +2403,7 @@ The handler runs at most once per run.
   `entries = LIST_DIR_NAMES(dir) otherwise err do FAIL(err.message) end`.
 - A failure a built-in reports with a Result does not stop the run by itself. `UNWRAP` is the
   short way to make it stop, and so to reach the handler.
-- **Its second argument, `message`,** names the step in the error and in `_ERROR.message`:
+- **Its second argument, `message`,** names the step in the error and in the handler's `message`:
   `UNWRAP(JSON_PARSE(text), "config parse")` reports `config parse: <parse error>`.
 - `otherwise` reads a Result as `UNWRAP` does: the fallback Result, `err.message` and a monitor
   entry all follow `UNWRAP`'s reading.
@@ -2462,7 +2485,7 @@ ProperTee reports every runtime error with where it happened — the line and th
 Runtime Error at line 5:3: Variable 'x' is not defined
 ```
 
-An error in the [`on error` handler](#on-error) is reported as `[HANDLER ERROR] ...`, as a worker's is as `[THREAD ERROR] ...`.
+An error in the [`onerror` handler](#onerror) is reported as `[HANDLER ERROR] ...`, as a worker's is as `[THREAD ERROR] ...`.
 
 Common error conditions:
 
@@ -2525,11 +2548,11 @@ Common error conditions:
 | `otherwise` on a value that is not a genuine Result | 'otherwise' needs a Result, but TO_NUMBER() gave a number |
 | An `otherwise` block that reaches `end` without leaving or setting its variable | The 'otherwise' block must set 'x' or leave with continue, break, return or FAIL |
 | An `otherwise` block after a `return` or a member target that reaches `end` | The 'otherwise' block must leave with continue, break, return or FAIL |
-| `on error` not right after the imports, twice, or `on` without `error` or `stop` (at load) | 'on error' must come right after the imports / A script can have only one 'on error' / Expected 'error' or 'stop' after 'on' |
-| `on stop` not at the end of a function, or twice (at load) | 'on stop' must come at the end of a function / A function can have only one 'on stop' |
+| `onerror` not right after the imports, or twice (at load) | 'onerror' must come right after the imports / A script can have only one 'onerror' |
+| `onstop` not at the end of a function, or twice (at load) | 'onstop' must come at the end of a function / A function can have only one 'onstop' |
 | `STOP_THREAD`/`KILL_THREAD` outside a `multi` worker or monitor | STOP_THREAD() can only be used in a multi worker or monitor |
 | A `STOP_THREAD`/`KILL_THREAD` key that names no thread of the block | STOP_THREAD() no thread 'x' in this multi block |
-| `STOP_THREAD`/`KILL_THREAD` without a key, or with a key that is not a string or an integer | STOP_THREAD() requires at least one thread key / STOP_THREAD() keys must be strings or integers |
+| `STOP_THREAD`/`KILL_THREAD` without a key, with an empty array, with a key that is not a string or an integer, or with more than 2 arguments | STOP_THREAD() requires a thread key or an array of keys / STOP_THREAD() requires at least one thread key / STOP_THREAD() keys must be strings or integers / STOP_THREAD() takes at most 2 arguments |
 | A `return` value starting on a later line (at load) | The value of 'return' must start on the same line |
 | `break` or `continue` without a loop in the same function body (at load) | 'break' must be inside a loop |
 
@@ -2546,6 +2569,41 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.40.0 — `onerror` and `onstop`: one word each, naming what happened
+
+Breaking at the grammar level. `on error` and `on stop` were `on` followed by a name, so the
+grammar took any word there — `on test do` — and only the load-time check refused it: a tool that
+checks the syntax without loading the script saw nothing wrong.
+
+- **`onerror name do ... end`** and **`onstop name do ... end`** are one word each, reserved words,
+  so the parser itself refuses `on error do`, `on stop do` and `on test do`. `on` is no longer a
+  reserved word: a variable named `on` and `config.on` work again. `error` and `stop` stay names.
+- **The name receives what happened**: after `onerror`, the error — `message`, `line`, `column`
+  and `source`; after `onstop`, the stop's message. It may be left out.
+- **`STOP_THREAD(keys, [reason])` and `KILL_THREAD(keys, [reason])`**: `keys` is one key or an
+  array of keys — the threads of one call stop at the same moment, which a loop of calls does not
+  give — and `reason` is the stop's message. Without a reason the message says who stopped the
+  thread: `Stopped by thread 'k'`, `Stopped by the monitor`, `Stopped by the host`, or
+  `Stopped because thread 'k' was stopped`.
+- **A stopped entry says why**: its value is what the `onstop` block returned, else — a block
+  that returned nothing, a killed thread, one stopped before it started — the stop's message. It
+  was `{}`.
+- **`_ERROR` is gone.** The runtime no longer sets it, and it is an ordinary name.
+- The refusals at load read `'onerror' must come right after the imports`,
+  `A script can have only one 'onerror'`, `'onstop' must come at the end of a function` and
+  `A function can have only one 'onstop'`. `Expected 'error' or 'stop' after 'on'` is gone: the
+  parser reports any other word.
+
+Migration: write `onerror failure do` for `on error do`, and `failure.message` — or any name the
+script gives — for `_ERROR.message`; a function the handler called read `::_ERROR`, so pass it the
+error, or read `::failure`. Write `onstop do` for `on stop do`. Write `STOP_THREAD(["a", "b"])`
+for `STOP_THREAD("a", "b")`, which now stops `a` for the reason `"b"`. A script that looked for `{}`
+in a stopped entry finds the message there. No production script used either form when this
+changed.
+
+The Java 25 and JavaScript runtimes implement this; the Rust runtime has not caught up yet, and the
+frozen Java 7/8 runtime does not.
 
 ### v0.39.0 — stopping a thread: `STOP_THREAD`, `KILL_THREAD` and `on stop`
 
