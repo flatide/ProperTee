@@ -1,4 +1,4 @@
-# ProperTee 언어 명세 v0.38.0
+# ProperTee 언어 명세 v0.39.0
 
 ## 개요
 
@@ -511,6 +511,8 @@ result = add(3, 4)    // 7
 
 함수는 그 정의가 실행된 뒤에 존재합니다: 정의는 실행이 닿을 때 실행되는 문장이고, 같은 이름의 뒤쪽 정의가 앞쪽 정의를 대체합니다 (스펙 v0.37.0부터 명시). 유일한 예외는 [`on error` 핸들러](#on-error)이며, 핸들러 전에 런타임은 실행이 닿지 않은 root 정의들을 실행합니다.
 
+함수 본문은 `on stop` 블록으로 끝날 수 있습니다 (스펙 v0.39.0). 이 블록은 그 함수가 `multi` 워커의 함수이고 `STOP_THREAD`가 그 워커를 끝낼 때만 실행됩니다 — [스레드 멈추기](#스레드-멈추기)를 보세요.
+
 ### 인자
 
 - 누락된 인자는 `{}` (빈 객체)로 기본 설정
@@ -548,7 +550,7 @@ end
 2. 스크립트가 정의한 `NAME` 함수.
 3. 빌트인 함수와 호스트가 등록한 외부 함수.
 
-따라서 스크립트가 정의한 함수는 같은 이름의 빌트인·외부 함수를 **가립니다** — 그리고 새 빌트인을 추가하는 스펙 릴리스가 기존 스크립트의 호출 해석을 바꾸는 일이 없어집니다. 3단계 안에서 카탈로그 빌트인 이름으로 등록한 외부 함수는 해당 빌트인을 대체합니다. **인터프리터 디스패치 이름** — `PRINT`, `PRINTF`, `SLEEP`, `FAIL`, `UNWRAP` — 은 아예 대체할 수 없습니다: 이 이름으로 외부 함수를 등록하는 것 자체가 등록 시점의 **호스트 API 에러**입니다(스펙 v0.13.0, `PRINTF`는 v0.30.0부터; 이전에는 `PRINT`/`SLEEP`은 구현 정의, `FAIL`/`UNWRAP` 등록은 조용히 무시).
+따라서 스크립트가 정의한 함수는 같은 이름의 빌트인·외부 함수를 **가립니다** — 그리고 새 빌트인을 추가하는 스펙 릴리스가 기존 스크립트의 호출 해석을 바꾸는 일이 없어집니다. 3단계 안에서 카탈로그 빌트인 이름으로 등록한 외부 함수는 해당 빌트인을 대체합니다. **인터프리터 디스패치 이름** — `PRINT`, `PRINTF`, `SLEEP`, `FAIL`, `UNWRAP`, `STOP_THREAD`, `KILL_THREAD` — 은 아예 대체할 수 없습니다: 이 이름으로 외부 함수를 등록하는 것 자체가 등록 시점의 **호스트 API 에러**입니다(스펙 v0.13.0, `PRINTF`는 v0.30.0부터, `STOP_THREAD`/`KILL_THREAD`는 v0.39.0부터; 이전에는 `PRINT`/`SLEEP`은 구현 정의, `FAIL`/`UNWRAP` 등록은 조용히 무시).
 
 스펙 v0.12.0부터 스크립트는 애초에 전부-대문자 함수 이름을 정의할 수 없으므로([예약된 함수 이름](#예약된-함수-이름) 참고), 스크립트 함수와 빌트인의 충돌 자체가 성립하지 않습니다; 위 순서는 예약되지 않은 이름으로 등록된 호스트 외부 함수라는 잔여 케이스에 여전히 적용됩니다.
 
@@ -745,8 +747,9 @@ end
 | `"running"` | `false` | `{}` |
 | `"done"` | `true` | 반환 값 |
 | `"error"` | `false` | 에러 메시지 문자열 |
+| `"stopped"` | `false` | `on stop` 블록이 돌려준 값, 또는 `{}` — 다른 스레드가 끝냄 (스펙 v0.39.0, [스레드 멈추기](#스레드-멈추기)) |
 
-컬렉션은 생성 시점에 `"running"` 항목으로 미리 구축됩니다. 스레드가 완료되면 항목이 제자리에서 업데이트됩니다. multi 블록이 끝난 후 모든 항목은 `"done"` 또는 `"error"`가 됩니다.
+컬렉션은 생성 시점에 `"running"` 항목으로 미리 구축됩니다. 스레드가 완료되면 항목이 제자리에서 업데이트됩니다. multi 블록이 끝난 후 모든 항목은 `"done"`, `"error"` 또는 `"stopped"`가 됩니다.
 
 **결과 변수 스코핑:** `resultVar`는 multi 블록이 완료될 때 현재 스코프에 할당됩니다 — 최상위 레벨에서는 전역 변수가 되고, 함수 내부에서는 해당 함수 스코프의 지역 변수가 됩니다. 일반 변수 할당과 동일한 규칙을 따릅니다.
 
@@ -842,6 +845,8 @@ end
   동작합니다.
 - 에러로 끝난 스레드도 다른 완료와 똑같이 슬롯을 해제합니다; `[THREAD ERROR]` 보고와 투입 모두
   계속됩니다.
+- 차례를 기다리다 멈춘 스레드(스펙 v0.39.0)는 슬롯을 차지한 적이 없으므로, 그 자리에 다른 스레드가
+  투입되지 않습니다; 실행 중에 멈춘 스레드는 끝날 때 슬롯을 해제합니다.
 - `limit`은 예약어가 됩니다(v0.9.0의 `elseif`와 같은 부류): 식별자로 쓰던 스크립트는 이름을
   바꿔야 합니다.
 
@@ -853,6 +858,8 @@ multi 블록 내에서 실행되는 함수는 순수성 모델을 적용합니�
 - **쓰기 불가**: 전역 변수 — `::x = value`는 런타임 에러
 - **호출 가능**: 다른 모든 함수 (사용자 정의 또는 내장)
 - **생성 및 수정 가능**: 지역 변수 자유롭게 (`::`없는 일반 `x`)
+- **끝낼 수 있음**: `STOP_THREAD`와 `KILL_THREAD`로 같은 블록의 다른 스레드 (스펙 v0.39.0) — 그 변수는
+  여전히 볼 수도 바꿀 수도 없습니다 ([스레드 멈추기](#스레드-멈추기))
 
 이를 통해 데이터 경합 없음이 보장됩니다 — 스레드는 서로의 변경을 볼 수 없습니다.
 
@@ -863,7 +870,7 @@ multi 블록 내에서 실행되는 함수는 순수성 모델을 적용합니�
 3. 설정 완료 후 생성된 모든 함수가 동시에 시작 — `limit K` 절이 있으면 한 번에 최대 `K`개, 끝나는 스레드가 spawn 순서로 다음을 투입 (스펙 v0.19.0)
 4. 결과 컬렉션은 생성 시점에 `"running"` 항목으로 미리 구축
 5. 스레드는 문장 경계에서 인터리빙되며 협력적으로 실행
-6. 각 스레드가 완료되면 결과 항목이 `"done"` 또는 `"error"`로 제자리 업데이트
+6. 각 스레드가 완료되면 결과 항목이 `"done"` 또는 `"error"`로 — 다른 스레드가 끝냈다면 `"stopped"`로 (스펙 v0.39.0) — 제자리 업데이트
 7. monitor 감시(watchdog) 쓰레드는 각 iteration 시작 시점에 캡쳐한 스냅샷으로 결과 컬렉션을 관찰 (스펙 v0.16.0)
 8. 모든 스레드가 완료되어야 `end` 이후로 실행이 계속됨
 9. 결과 컬렉션은 **모든** 스레드 완료 후 `resultVar`에 할당
@@ -943,6 +950,106 @@ end
 - 이는 live 컬렉션의 임시 변경이 아니라 투영(projection)입니다. `multi ... end` 뒤에 할당되는
   결과 컬렉션은 보통 Result 형태와 보통 워커 값을 가지며, 스레드 정보 객체는 스크립트 결과나
   호스트 결과 데이터로 새어 나오지 않습니다.
+
+### 스레드 멈추기
+
+스펙 v0.39.0에서 추가되었습니다. 스레드는 같은 `multi` 블록의 다른 스레드를 끝낼 수 있습니다. 작업
+하나가 실패하면 그 작업에 기대던 작업은 시작할 필요가 없고, 이미 실행 중인 작업도 끝낼 수 있습니다.
+`STOP_THREAD`는 그 스레드가 먼저 함수의 `on stop` 블록에서 정리하게 하고, `KILL_THREAD`는 블록 없이
+끝냅니다.
+
+```
+function counter() do
+    i = 0
+    loop true infinite do
+        i = i + 1
+        SLEEP(1000)
+    end
+    on stop do
+        PRINT("counted", i)
+        return i
+    end
+end
+
+function job() do
+    SLEEP(3500)
+    STOP_THREAD("c")
+    return "done"
+end
+
+multi result do
+    thread c: counter()
+    thread j: job()
+end
+PRINT(result.c.status, result.c.value)   // "counted 4", 그다음 "stopped 4"
+```
+
+**`STOP_THREAD(key, ...)`와 `KILL_THREAD(key, ...)`**
+
+- 키마다 결과 컬렉션의 키로 블록의 스레드를 가리킵니다: `"c"`, 또는 첫 번째 이름 없는 스레드면
+  `"#1"`. 키는 문자열이나 정수입니다; 정수는 `thread 42:`와 `thread $n:`이 만드는 것처럼 그 숫자를
+  키로 가진 스레드를 가리킵니다.
+- `multi` 워커와 monitor 본문에서 쓸 수 있습니다. 워커는 자신을 시작한 블록의 스레드를 — 자기
+  자신도 포함해 — 가리키고, monitor는 자기 블록의 워커를 가리킵니다. 그 밖의 곳 — 메인 스레드,
+  메인 스레드가 실행하는 설정 단계, `on error` 핸들러 — 에서는 런타임 에러입니다:
+  `STOP_THREAD() can only be used in a multi worker or monitor`.
+- 어느 스레드도 건드리기 전에 모든 키를 확인합니다. 블록의 어떤 스레드도 가리키지 않는 키는 런타임
+  에러입니다: `STOP_THREAD() no thread 'x' in this multi block`.
+- `{}`를 돌려주며 기다리지 않습니다: 호출한 쪽은 계속 실행되고, 각 스레드는 아래처럼 끝납니다.
+
+| 그 스레드가 | `STOP_THREAD` | `KILL_THREAD` |
+|---|---|---|
+| 이미 끝났으면 | 아무 일도 없음 | 아무 일도 없음 |
+| `limit` 아래 차례를 기다리면 | 지금 끝나며 시작하지 않음 | 지금 끝나며 시작하지 않음 |
+| 실행 중이면 | 다음 멈춤 지점에서 `on stop` 블록을 거쳐 끝남 | 다음 멈춤 지점에서 끝남 |
+| `on stop` 블록을 실행 중이면 | 아무 일도 없음 | 블록이 다음 멈춤 지점에서 끝남 |
+
+- **멈춤 지점.** 스레드는 문장이나 루프 반복이 끝날 때, 또는 기다리는 동안 끝납니다: `SLEEP`은 바로
+  끝나고, `SHELL` 명령은 kill됩니다. `HTTP`, 파일 내장 함수, 호스트 함수 호출은 먼저 끝나고, 호출이
+  돌아오면 스레드가 끝납니다; 그 호출이 돌려준 값은 버려집니다.
+- **항목**은 `{status: "stopped", ok: false, value: ...}`가 됩니다. 값은 `on stop` 블록이 돌려준 것,
+  또는 `{}`입니다. 워커의 에러와 달리 아무것도 보고되지 않고 실행은 계속됩니다. `otherwise`는 이
+  항목을 `"error"` 항목처럼 실패로 받습니다.
+- **자기 `multi` 블록에서 기다리는 스레드**는 멈춤 — `STOP_THREAD` 또는 `KILL_THREAD` — 을 그
+  블록의 워커에게 넘기고, 그들이 끝난 뒤 끝납니다. 그 블록의 감시 쓰레드는 늘 그렇듯 마지막
+  iteration을 실행하고, 블록의 결과 변수는 설정되지 않습니다.
+- **자기 자신.** 자신을 가리킨 워커는 다음 멈춤 지점에서, 즉 호출 직후에 끝납니다.
+- **호스트에서.** 호스트도 스크립트 밖에서 같은 방식으로 워커 하나를 멈추거나 kill할 수 있습니다 —
+  TeeBox의 스레드 표가 그렇게 합니다. 워커는 위와 똑같이, `on stop` 블록과 항목까지 포함해 끝납니다.
+  메인 스레드는 워커가 아니므로, 호스트는 실행 전체를 자기 방식으로 멈춥니다.
+
+**`on stop`**
+
+```
+function name(...) do
+    ...
+    on stop do
+        ...                  // 정리; `return value`가 항목의 값이 됨
+    end
+end
+```
+
+- `on stop do ... end`는 함수 본문의 마지막 문장이며, 많아야 하나입니다. `stop`은 예약어가 아닙니다:
+  `error`처럼 `on` 뒤에서만 의미가 있습니다. 그 밖의 곳에 있는 `on stop`은 로드 시점에 거부됩니다:
+  `'on stop' must come at the end of a function`, `A function can have only one 'on stop'`.
+- **실행되는 때.** 이 함수가 스레드의 함수 — 그 `thread` 문이 가리키는 함수 — 이고, 함수가 시작된
+  뒤 `STOP_THREAD`가 그 스레드를 끝낼 때 블록이 실행됩니다. `KILL_THREAD`는 실행하지 않습니다.
+  평소처럼 호출한 함수는 어느 스레드에서든 블록을 실행하지 않고, 함수의 흐름이 블록에 닿아도 아무
+  일도 없습니다.
+- **보는 것.** 멈춤이 남긴 그대로의 함수 scope에서 실행됩니다: 매개변수와 지금까지 할당된 지역
+  변수입니다. 아직 할당되지 않은 지역 변수는 없으므로, 블록이 읽는 것은 작업을 시작하기 전에
+  할당해 두세요(위의 `i = 0`). 스레드가 이 함수가 부른 다른 함수 안에 있었다면, 그 호출은 끝났습니다.
+- **할 수 있는 것.** 스레드의 코드입니다: 전역은 읽기 전용 스냅샷이고, 기다릴 수 있으며 — `SLEEP`,
+  `SHELL` — 함수를 부르고, `otherwise`를 쓰고, 다른 스레드를 멈출 수 있습니다. `return value`가
+  항목의 값이 되고, `return`이 없으면 값은 `{}`입니다. `break`와 `continue`는 블록 안에 루프가
+  있어야 합니다.
+- **블록 끝내기.** 두 번째 `STOP_THREAD`는 아무것도 바꾸지 않습니다. `KILL_THREAD`는 블록을 끝내고,
+  항목의 값은 `{}`입니다. 블록 안의 에러는 블록을 끝내고 `[THREAD ERROR] ...`로 보고됩니다; 항목은
+  `"stopped"`로, 값 `{}`로 남습니다.
+- **`finally`가 아닙니다.** return하거나 에러로 끝나는 스레드는 블록을 실행하지 않습니다.
+- **실행 전체의 멈춤** — 호스트의 시간 제한, 사용자의 Stop, 디버거의 Quit — 은 어떤 `on stop`
+  블록도 실행하지 않습니다: 전처럼 모든 스레드를 바로 끝내며, 블록을 실행 중인 스레드도 마찬가지입니다.
+- 블록 안의 `debug` 문과 breakpoint는 다른 워커 코드에서처럼 동작합니다.
 
 ### 순차적 Multi 블록
 
@@ -1698,6 +1805,13 @@ logs = UNWRAP(LIST_DIR("/data/logs", "app-2024-0?.{log,txt}"))
 | `DATE()` | 현재 날짜를 `"YYYY-MM-DD"` 문자열로 반환 |
 | `TIME()` | 현재 시각을 `"HH:MM:SS"` 문자열로 반환 |
 
+### 스레드
+
+| 함수 | 설명 |
+|---|---|
+| `STOP_THREAD(key, ...)` | `multi` 블록의 스레드를 끝내며, 각각 그 함수의 `on stop` 블록을 거칩니다 (스펙 v0.39.0). 워커나 monitor에서만; `{}`를 반환합니다. [스레드 멈추기](#스레드-멈추기)를 보세요. |
+| `KILL_THREAD(key, ...)` | `multi` 블록의 스레드를 `on stop` 블록 없이 끝냅니다 (스펙 v0.39.0). |
+
 ### 셸
 
 | 함수 | 설명 |
@@ -1836,7 +1950,7 @@ end
 Result 객체는 3개 필드를 가집니다:
 - `ok` — 성공 시 `true`, 실패 시 또는 진행 중이면 `false`
 - `value` — 성공 시 결과 값, 실패 시 에러 메시지 문자열, 진행 중이면 `{}`
-- `status` — `"done"`, `"error"`, 또는 `"running"` (multi 블록의 진행 중인 스레드)
+- `status` — `"done"`, `"error"`, 또는 `"running"` (multi 블록의 진행 중인 스레드); 다른 스레드가 끝낸 스레드는 `"stopped"` (스펙 v0.39.0)
 
 외부 함수 결과에는 `ok`로 충분합니다 — `res.ok == true`를 확인하세요. `status` 필드는 주로 multi 블록 스레드 결과를 위해 존재하며, `"running"` (아직 완료되지 않음)과 `"error"` (실패로 완료됨)를 구분합니다 — 둘 다 `ok: false`입니다.
 
@@ -2131,12 +2245,13 @@ end
 **문법과 위치.**
 
 - `on error do ... end`. `on`은 예약어이고 `error`는 아닙니다 — `on` 뒤에서만 의미가 있으므로
-  `error`라는 변수는 그대로 동작합니다.
+  `error`라는 변수는 그대로 동작합니다. `on` 뒤에는 `error`가, 함수 끝에서는 `stop`이 옵니다
+  ([스레드 멈추기](#스레드-멈추기), 스펙 v0.39.0).
 - 핸들러는 최대 하나이며, top level에서 import 바로 뒤에 둡니다. 문법은 이를 문장으로 받아들이고,
   다른 곳에 있으면 로드 시점 검사가 거부하므로 사용자는 파서 메시지가 아닌 분명한 메시지를 봅니다:
   - `'on error' must come right after the imports`
   - `A script can have only one 'on error'`
-  - `Expected 'error' after 'on'`
+  - `Expected 'error' or 'stop' after 'on'`
 - import mode에서 핸들러는 모든 top-level 코드처럼 건너뜁니다. 직접 실행한 모듈은 자기 핸들러를
   씁니다.
 
@@ -2150,6 +2265,7 @@ end
 | import한 함수 안의 에러 | 실행; `_ERROR.source`가 모듈을 가리킴 |
 | `multi` 설정 단계나 블록 뒤의 에러 | 실행 |
 | 워커의 에러, monitor iteration의 에러 | 실행 안 함 — 전처럼 수집·보고됨 |
+| `STOP_THREAD`나 `KILL_THREAD`가 끝낸 워커 (스펙 v0.39.0) | 실행 안 함 — 그 항목이 `"stopped"` |
 | 정상 종료, top-level `return` 포함 (top level의 `otherwise return`도) | 실행 안 함 |
 | 시작 전에 거부된 스크립트 — 문법 에러, 차단 구문, import 해석, 로드 시점 검사 | 실행 안 함 |
 | 에러 전에 요청된 중지 — 호스트의 시간 제한, 사용자의 Stop, 디버거의 Quit — 중지가 일으킨 실패 포함 (종료된 `SHELL` 명령 등) | 실행 안 함 — 실행은 실패가 아니라 중지됨 |
@@ -2365,7 +2481,11 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 | genuine Result가 아닌 값에 `otherwise` | 'otherwise' needs a Result, but TO_NUMBER() gave a number |
 | 떠나지도 변수를 설정하지도 않고 `end`에 닿은 `otherwise` 블록 | The 'otherwise' block must set 'x' or leave with continue, break, return or FAIL |
 | `return`이나 멤버 대상 뒤에서 `end`에 닿은 `otherwise` 블록 | The 'otherwise' block must leave with continue, break, return or FAIL |
-| import 바로 뒤가 아니거나, 두 번째이거나, `error`가 없는 `on error` (로드 시점) | 'on error' must come right after the imports / A script can have only one 'on error' / Expected 'error' after 'on' |
+| import 바로 뒤가 아니거나, 두 번째인 `on error`, 또는 `error`도 `stop`도 없는 `on` (로드 시점) | 'on error' must come right after the imports / A script can have only one 'on error' / Expected 'error' or 'stop' after 'on' |
+| 함수 끝이 아니거나 두 번째인 `on stop` (로드 시점) | 'on stop' must come at the end of a function / A function can have only one 'on stop' |
+| `multi` 워커나 monitor 밖의 `STOP_THREAD`/`KILL_THREAD` | STOP_THREAD() can only be used in a multi worker or monitor |
+| 블록의 어떤 스레드도 가리키지 않는 `STOP_THREAD`/`KILL_THREAD` 키 | STOP_THREAD() no thread 'x' in this multi block |
+| 키가 없거나, 문자열도 정수도 아닌 키를 받은 `STOP_THREAD`/`KILL_THREAD` | STOP_THREAD() requires at least one thread key / STOP_THREAD() keys must be strings or integers |
 | 다음 줄에서 시작하는 `return` 값 (로드 시점) | The value of 'return' must start on the same line |
 | 같은 함수 본문에 루프가 없는 `break`나 `continue` (로드 시점) | 'break' must be inside a loop |
 
@@ -2374,6 +2494,36 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 루프 반복 상한은 언어의 일부입니다(기본 1000, 호스트 설정 가능, `infinite`로 해제 — [무한 루프](#무한-루프) 참고). 그 밖의 자원 한계 — 재귀 깊이, 메모리 — 는 **호스트/런타임 재량**입니다: 소진하면 런이 실패하지만 정확한 에러 표면은 구현 정의입니다. 스크립트는 특정 재귀 깊이에 의존하면 안 됩니다. `FILE_LINES`의 통째 사용 상한(64 MB)과 줄 길이 상한(16 MB)도 마찬가지로 호스트가 설정할 수 있는 기본값입니다([파일을 한 줄씩 처리하기](#파일을-한-줄씩-처리하기)). JSON 글은 모든 런타임에서 고정된 1000단계 깊이까지 읽습니다([JSON 글](#json-글)).
 
 ## 변경 이력
+
+### v0.39.0 — 스레드 멈추기: `STOP_THREAD`, `KILL_THREAD`, 그리고 `on stop`
+
+새 내장 함수 둘과 함수 끝의 블록 하나; 문법 변경 없음. 스레드는 다른 스레드를 끝낼 수 없었습니다:
+`multi` 블록의 작업 하나가 실패해도 그 작업에 기대던 작업은 여전히 시작했고, 실행 중인 작업은
+기다릴 수밖에 없었습니다 — 워커는 다른 스레드를 볼 수 없고, 감시 쓰레드는 지켜볼 수만 있었습니다.
+
+- **`STOP_THREAD(key, ...)`**는 워커나 monitor에서 블록의 스레드를 끝냅니다. `limit` 아래 차례를
+  기다리던 스레드는 시작하지 않고, 실행 중인 스레드는 다음 멈춤 지점 — `SLEEP`은 바로, `SHELL`
+  명령은 kill — 에서 그 함수의 `on stop` 블록을 거쳐 끝납니다.
+- **`KILL_THREAD(key, ...)`**는 같은 방식으로, 블록 없이 끝냅니다.
+- **`on stop do ... end`**는 함수의 마지막 문장으로, `STOP_THREAD`가 그 함수를 실행하는 스레드를
+  끝낼 때 함수의 scope에서 실행됩니다; `return value`가 항목의 값이 됩니다.
+- **새 항목 status** `"stopped"`, `ok`는 false.
+- 규칙은 [스레드 멈추기](#스레드-멈추기)에 있습니다.
+
+기존 스크립트와 호스트에서 바뀌는 것:
+
+- `on` 뒤에 `error`도 `stop`도 아닌 단어가 오면 `Expected 'error' or 'stop' after 'on'`으로
+  거부됩니다(이전에는 `Expected 'error' after 'on'`).
+- `STOP_THREAD`와 `KILL_THREAD`는 인터프리터 디스패치 이름입니다: 둘 중 어느 이름으로든 호스트
+  외부 함수를 등록하면 호스트 API 에러입니다([이름 해석](#이름-해석)).
+- 실행의 스레드를 나열하는 호스트는 스레드가 끝나는 새 방식, stopped를 봅니다.
+
+바뀌지 않은 것: 실행 전체의 멈춤은 전처럼 모든 스레드를 바로 끝내며 `on stop`을 실행하지 않습니다;
+워커의 에러는 여전히 그 항목이고 실행은 계속됩니다. 스레드는 여전히 다른 스레드의 변수를 볼 수도
+바꿀 수도 없고, 끝낼 수만 있습니다.
+
+Java 25 런타임과 JavaScript 런타임이 이를 구현합니다; Rust 런타임은 아직 따라오지 않았고, 동결된
+Java 7/8 런타임은 구현하지 않습니다.
 
 ### v0.38.0 — 없을 수도 있는 데이터: 키를 따라가는 `HAS_KEY`, 그리고 `GET`
 

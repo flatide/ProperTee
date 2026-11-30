@@ -31,6 +31,7 @@ syn keyword propertBuiltin      MATCHES REGEX_FIND REGEX_FIND_ALL
 syn keyword propertBuiltin      UPPERCASE LOWERCASE TRIM HAS_KEY GET KEYS
 syn keyword propertBuiltin      ALIGN_LEFT ALIGN_RIGHT ALIGN_CENTER
 syn keyword propertBuiltin      MILTIME DATE TIME
+syn keyword propertBuiltin      STOP_THREAD KILL_THREAD
 syn keyword propertBuiltin      SHELL SHELL_CTX
 syn keyword propertBuiltin      FILE_LINES LIST_DIR LIST_DIR_NAMES
 syn keyword propertBuiltin      FAIL UNWRAP OK ERR IS_RESULT
