@@ -1073,11 +1073,12 @@ end
   call has ended.
 - **What it can do.** It is code of the thread: globals are the read-only snapshot, and it can
   wait — `SLEEP`, `SHELL` — call functions, use `otherwise`, and stop other threads. `return value`
-  gives the entry its value; without a `return` the value is `{}`. `break` and `continue` need a
-  loop inside the block.
+  gives the entry its value; without one — or with `return {}` — the entry holds the stop's
+  message (above). `break` and `continue` need a loop inside the block.
 - **Ending it.** A second `STOP_THREAD` changes nothing. `KILL_THREAD` ends the block, and the
-  entry's value is `{}`. An error in the block ends it and is reported as `[THREAD ERROR] ...`;
-  the entry stays `"stopped"`, with the value `{}`.
+  entry's value is the stop's message — that of the `STOP_THREAD` the block was running for. An
+  error in the block ends it and is reported as `[THREAD ERROR] ...`; the entry stays
+  `"stopped"`, its value the stop's message.
 - **Not `finally`.** A thread that returns, or ends in an error, does not run it.
 - **A stop of the whole run** — the host's time limit, the user's Stop, the debugger's Quit — runs
   no `onstop` block: it ends every thread at once, as before, a thread in its block included.
