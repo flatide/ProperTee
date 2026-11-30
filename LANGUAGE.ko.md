@@ -2522,8 +2522,7 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 워커의 에러는 여전히 그 항목이고 실행은 계속됩니다. 스레드는 여전히 다른 스레드의 변수를 볼 수도
 바꿀 수도 없고, 끝낼 수만 있습니다.
 
-Java 25 런타임과 JavaScript 런타임이 이를 구현합니다; Rust 런타임은 아직 따라오지 않았고, 동결된
-Java 7/8 런타임은 구현하지 않습니다.
+Java 25 런타임, JavaScript 런타임, Rust 런타임이 이를 구현합니다; 동결된 Java 7/8 런타임은 구현하지 않습니다.
 
 ### v0.38.0 — 없을 수도 있는 데이터: 키를 따라가는 `HAS_KEY`, 그리고 `GET`
 

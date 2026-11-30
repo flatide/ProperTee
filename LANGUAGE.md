@@ -2575,8 +2575,7 @@ Not changed: a stop of the whole run ends every thread at once, without `on stop
 worker's error is still its own entry, and the run goes on. A thread still cannot see or change
 another's variables; it can only end it.
 
-The Java 25 and JavaScript runtimes implement this; the Rust runtime has not caught up yet, and
-the frozen Java 7/8 runtime does not.
+The Java 25, JavaScript and Rust runtimes implement this; the frozen Java 7/8 runtime does not.
 
 ### v0.38.0 — data that may not be there: `HAS_KEY` follows keys, and `GET`
 
