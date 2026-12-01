@@ -1020,7 +1020,9 @@ STOP_THREAD(["report", "export"], "disk full")
 
 - **멈춤 지점.** 스레드는 문장이나 루프 반복이 끝날 때, 또는 기다리는 동안 끝납니다: `SLEEP`은 바로
   끝나고, `SHELL` 명령은 kill됩니다. `HTTP`, 파일 내장 함수, 호스트 함수 호출은 먼저 끝나고, 호출이
-  돌아오면 스레드가 끝납니다; 그 호출이 돌려준 값은 버려집니다.
+  돌아오면 스레드가 끝납니다; 그 호출이 돌려준 값은 버려집니다. 스레드 함수가 끝나는 곳도 멈춤
+  지점입니다: 함수가 끝나기 전에 — 스레드 자신이 마지막 문장이나 `return`에서 — 요청한 멈춤은
+  스레드를 멈춘 것으로 끝내고, 함수가 돌려준 값은 버려집니다(스펙 v0.40.0).
 - **항목**은 `{status: "stopped", ok: false, value: ...}`가 됩니다. 값은 `onstop` 블록이 돌려준
   것입니다; 아무것도 돌려주지 않았거나(`{}`) 블록을 실행하지 않은 스레드 — kill된 스레드, 시작 전에
   멈춘 스레드, 함수에 `onstop`이 없는 스레드 — 는 멈춤의 메시지입니다(스펙 v0.40.0; 전에는 `{}`).
@@ -1030,7 +1032,13 @@ STOP_THREAD(["report", "export"], "disk full")
   블록의 워커에게 넘기고, 그들이 끝난 뒤 끝납니다. 그들은 같은 이유를 받고, 이유가 없으면 메시지는
   `Stopped because thread 'k' was stopped`입니다. 그 블록의 감시 쓰레드는 늘 그렇듯 마지막
   iteration을 실행하고, 블록의 결과 변수는 설정되지 않습니다.
-- **자기 자신.** 자신을 가리킨 워커는 다음 멈춤 지점에서, 즉 호출 직후에 끝납니다.
+- **자기 자신.** 자신을 가리킨 워커는 다음 멈춤 지점에서, 즉 그 호출이 든 문장 직후에 끝납니다 —
+  그 문장이 함수를 끝내면, 예를 들어 `return STOP_THREAD("me", "giving up")`이나
+  `data = load() otherwise return STOP_THREAD("me")`이면, 함수가 끝나는 곳에서 끝나며 `onstop`
+  블록은 `return`이 남긴 scope에서 실행됩니다. 내장 함수가 스레드의 함수여도 같습니다:
+  `thread a: STOP_THREAD("a")`는 멈춘 것으로 끝납니다. 멈춤을 요청한 문장이 이어서 실패하면 —
+  `x = [STOP_THREAD("me"), 1 / 0]` — 멈춤이 없을 때처럼 그 에러로 끝납니다: 에러 전에 멈춤 지점이
+  오지 않았습니다.
 - **호스트에서.** 호스트도 스크립트 밖에서 같은 방식으로 워커 하나를 멈추거나 kill할 수 있습니다 —
   TeeBox의 스레드 표가 그렇게 합니다. 워커는 위와 똑같이, `onstop` 블록과 항목까지 포함해 끝납니다.
   메인 스레드는 워커가 아니므로, 호스트는 실행 전체를 자기 방식으로 멈춥니다.
@@ -1065,7 +1073,9 @@ end
   항목의 값이 되고, `return`이 없거나 `return {}`이면 항목은 멈춤의 메시지를 담습니다(위). `break`와
   `continue`는 블록 안에 루프가 있어야 합니다.
 - **블록 끝내기.** 두 번째 `STOP_THREAD`는 아무것도 바꾸지 않습니다. `KILL_THREAD`는 블록을 끝내고,
-  항목의 값은 멈춤의 메시지 — 블록이 실행되던 `STOP_THREAD`의 메시지 — 입니다. 블록 안의 에러는
+  항목의 값은 멈춤의 메시지 — 블록이 실행되던 `STOP_THREAD`의 메시지 — 입니다. 블록이 끝나는 곳도
+  멈춤 지점이어서, 블록이 스스로 요청한 `KILL_THREAD`도 — `return [KILL_THREAD("me"), 5]`처럼
+  `return` 안에서라도 — 같은 방식으로 블록을 끝냅니다: 돌려준 값은 버려집니다. 블록 안의 에러는
   블록을 끝내고 `[THREAD ERROR] ...`로 보고됩니다; 항목은 `"stopped"`로 남고, 값은 멈춤의
   메시지입니다.
 - **`finally`가 아닙니다.** return하거나 에러로 끝나는 스레드는 블록을 실행하지 않습니다.
@@ -2533,6 +2543,12 @@ Runtime Error at line 5:3: Variable 'x' is not defined
   'k'`, `Stopped by the monitor`, `Stopped by the host`, `Stopped because thread 'k' was stopped`.
 - **멈춘 항목이 이유를 말합니다**: 값은 `onstop` 블록이 돌려준 것이고, 없으면 — 아무것도 돌려주지 않은
   블록, kill된 스레드, 시작 전에 멈춘 스레드 — 멈춤의 메시지입니다. 전에는 `{}`였습니다.
+- **스레드 함수가 끝나는 곳도 멈춤 지점입니다**(릴리스 뒤에 명시, 픽스처 191): 스레드가 마지막
+  문장이나 `return`에서 요청한 멈춤은 스레드를 멈춘 것으로 끝냅니다. `onstop` 블록이 끝나는 곳도
+  블록이 스스로 요청한 `KILL_THREAD`에 대해 멈춤 지점입니다. 멈춤을 요청한 문장의 에러는 여전히
+  스레드를 그 에러로 끝냅니다. 런타임들은 함수의 return이
+  이기게 두어서 `return STOP_THREAD("me", "giving up")`이 이유도 `onstop` 블록도 없이 `"done"`으로
+  끝났습니다.
 - **`_ERROR`는 없어졌습니다.** 런타임이 더 이상 설정하지 않으며, 평범한 이름입니다.
 - 로드 시점 거부 메시지는 `'onerror' must come right after the imports`,
   `A script can have only one 'onerror'`, `'onstop' must come at the end of a function`,

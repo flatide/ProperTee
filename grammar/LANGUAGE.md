@@ -1030,6 +1030,9 @@ STOP_THREAD(["report", "export"], "disk full")
 - **Stop points.** A thread ends at the end of a statement or of a loop iteration, or at a wait: a
   `SLEEP` ends at once, and a `SHELL` command is killed. A call to `HTTP`, a file built-in or a
   host function finishes first, and the thread ends when it returns; what it returned is dropped.
+  The end of the thread's function is a stop point too: a stop asked for before the function
+  ends — by the thread itself, in its last statement or in its `return` — ends the thread as
+  stopped, and what the function returned is dropped (spec v0.40.0).
 - **The entry** becomes `{status: "stopped", ok: false, value: ...}`. The value is what the
   `onstop` block returned; when it returned nothing (`{}`), and for a thread that ran no block — one
   killed, one stopped before it started, one whose function has no `onstop` — it is the stop's
@@ -1040,7 +1043,13 @@ STOP_THREAD(["report", "export"], "disk full")
   `KILL_THREAD` — to that block's workers, and ends once they have ended. They get the same reason;
   without one, their message is `Stopped because thread 'k' was stopped`. The block's watchdog runs
   its final iteration as always, and the block's result variable is not set.
-- **Itself.** A worker that names itself ends at its next stop point: right after the call.
+- **Itself.** A worker that names itself ends at its next stop point: right after the statement
+  that called it — or, when that statement ends the function, as in
+  `return STOP_THREAD("me", "giving up")` or `data = load() otherwise return STOP_THREAD("me")`, at
+  the function's end, its `onstop` block running in the scope the `return` left. A built-in as the
+  thread's function ends the same way: `thread a: STOP_THREAD("a")` ends stopped. If the statement
+  that asked for the stop then fails — `x = [STOP_THREAD("me"), 1 / 0]` — the thread ends in that
+  error, as it would without the stop: no stop point came before the error.
 - **From the host.** A host can stop or kill one worker the same way from outside the script —
   TeeBox's thread table does. The worker ends as above, its `onstop` block and its entry included.
   The main thread is no worker: the host stops the whole run its own way.
@@ -1076,7 +1085,9 @@ end
   gives the entry its value; without one — or with `return {}` — the entry holds the stop's
   message (above). `break` and `continue` need a loop inside the block.
 - **Ending it.** A second `STOP_THREAD` changes nothing. `KILL_THREAD` ends the block, and the
-  entry's value is the stop's message — that of the `STOP_THREAD` the block was running for. An
+  entry's value is the stop's message — that of the `STOP_THREAD` the block was running for. The
+  block's end is a stop point too, so a `KILL_THREAD` the block asks for itself, even in its
+  `return` — `return [KILL_THREAD("me"), 5]` — ends it the same way: what it returned is dropped. An
   error in the block ends it and is reported as `[THREAD ERROR] ...`; the entry stays
   `"stopped"`, its value the stop's message.
 - **Not `finally`.** A thread that returns, or ends in an error, does not run it.
@@ -2590,6 +2601,12 @@ checks the syntax without loading the script saw nothing wrong.
 - **A stopped entry says why**: its value is what the `onstop` block returned, else — a block
   that returned nothing, a killed thread, one stopped before it started — the stop's message. It
   was `{}`.
+- **The end of a thread's function is a stop point** (stated after the release, with fixture
+  191): a stop the thread asked for in its last statement or in its `return` ends it as stopped.
+  So is the end of its `onstop` block, for a `KILL_THREAD` the block asks for itself. An error in
+  the statement that asked for the stop still ends the thread in that error.
+  The runtimes had let the function's return win, so `return STOP_THREAD("me", "giving up")`
+  ended `"done"`, with the reason lost and no `onstop` block.
 - **`_ERROR` is gone.** The runtime no longer sets it, and it is an ordinary name.
 - The refusals at load read `'onerror' must come right after the imports`,
   `A script can have only one 'onerror'`, `'onstop' must come at the end of a function` and
