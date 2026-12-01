@@ -2620,8 +2620,7 @@ for `STOP_THREAD("a", "b")`, which now stops `a` for the reason `"b"`. A script 
 in a stopped entry finds the message there. No production script used either form when this
 changed.
 
-The Java 25 and JavaScript runtimes implement this; the Rust runtime has not caught up yet, and the
-frozen Java 7/8 runtime does not.
+The Java 25, JavaScript and Rust runtimes implement this; the frozen Java 7/8 runtime does not.
 
 ### v0.39.0 — stopping a thread: `STOP_THREAD`, `KILL_THREAD` and `on stop`
 

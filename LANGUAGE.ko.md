@@ -2561,8 +2561,7 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 이유 `"b"`로 멈추므로 `STOP_THREAD(["a", "b"])`로 씁니다. 멈춘 항목에서 `{}`를 찾던 스크립트는 그
 자리에서 메시지를 봅니다. 이 변경 때 두 형태를 쓴 운영 스크립트는 없었습니다.
 
-Java 25 런타임과 JavaScript 런타임이 이를 구현합니다; Rust 런타임은 아직 따라오지 않았고, 동결된
-Java 7/8 런타임은 구현하지 않습니다.
+Java 25 런타임, JavaScript 런타임, Rust 런타임이 이를 구현합니다; 동결된 Java 7/8 런타임은 구현하지 않습니다.
 
 ### v0.39.0 — 스레드 멈추기: `STOP_THREAD`, `KILL_THREAD`, 그리고 `on stop`
 
