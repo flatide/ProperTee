@@ -1,12 +1,12 @@
-# ProperTee Language Specification v0.40.0
+# ProperTee Language Specification v0.41.0
 
 ## Overview
 
-ProperTee is a small, safe scripting language designed for embedding in host applications. It features cooperative multithreading with a thread purity model — threads cannot mutate shared state, eliminating data races by design. There are no locks, no shared mutable state, and no implicit null.
+ProperTee is a small, safe scripting language designed for embedding in host applications. It features cooperative multithreading with a thread purity model — threads cannot mutate shared state, eliminating data races by design. There are no locks, no shared mutable state, and no null to check for.
 
 ## Values and Types
 
-ProperTee has seven types:
+ProperTee has six types:
 
 | Type | Examples | Notes |
 |---|---|---|
@@ -15,16 +15,56 @@ ProperTee has seven types:
 | string | `"hello"`, `"it's \"quoted\""` | Double-quoted, `\"` for embedded quotes |
 | boolean | `true`, `false` | |
 | array | `[1, 2, 3]`, `[]` | Ordered, 1-based indexing, heterogeneous |
-| object | `{"name": "Alice", "age": 30}`, `{}` | Ordered key-value pairs, string keys |
-| null | `null` | JSON's explicit "no value" — data, not a language mechanism |
+| object | `{"name": "Alice", "age": 30}`, `{}`, `null` | Ordered key-value pairs, string keys. `null` is the empty object, written the way JSON writes it ([below](#null-is-the-empty-object)) |
 
-There is **no implicit null**. The language itself never produces `null`: a missing argument defaults to `{}`, a function without a `return` returns `{}`, and no operation quietly yields `null`. The empty object `{}` remains the language's "no value" sentinel. `null` exists so that JSON — where `null` is a standard, meaningful value — round-trips losslessly: it enters a program only through the `null` literal or through data (`JSON_PARSE`, host-injected values), and it stays inert wherever it lands:
+The empty object `{}` is the language's "no value": a missing argument is `{}`, and a function without a `return` returns `{}`.
 
-- `TYPE_OF(null)` → `"null"`; it displays and JSON-formats as `null` (unquoted).
-- Equality works: `null == null` is `true`, `null == {}` is `false`, `null == 0` is `false`.
-- Everything else is a runtime error — `null` in a condition (`Condition requires a boolean value. Got null`), in arithmetic or logic, or member access on it. There is no null propagation: misuse fails loudly at the point of use.
+### `null` is the empty object
 
-Scripts that don't touch JSON `null` never see it; check for it explicitly (`if x == null then`) at data boundaries.
+`null` is not a type of its own. It is the empty object `{}`, written the way JSON writes "no
+value" (spec v0.41.0; from v0.8.0 it was a seventh type). A script does not check for it: whatever
+works on `{}` works on `null`, and gives the same answer.
+
+```
+a = null
+a == {}                 // true
+TYPE_OF(a)              // "object"
+LEN(a)                  // 0
+KEYS(a)                 // []
+HAS_KEY(a, "name")      // false
+loop k, v in a do       // runs zero times
+    PRINT(k, v)
+end
+a.name = "Alice"        // a is { "name": 'Alice' }
+```
+
+The two differ only in how they are written out. `PRINT`, `TO_STRING` and string concatenation
+write `null`, and so do `JSON_FORMAT` and `WRITE_JSON_FILE`; `{}` is written `{}`. JSON keeps the
+two apart, so data read from JSON and written back is the same text, member by member too:
+
+```
+data = JSON_PARSE("{\"manager\": null, \"tags\": {}}") otherwise {}
+copy = {}
+loop k, v in data do
+    copy.$k = v
+end
+PRINT(JSON_FORMAT(copy))    // {"manager":null,"tags":{}}
+```
+
+- **The writing stays with the value.** Assigning it, passing it to a function, returning it, and
+  putting it in an array or an object and reading it back all keep it `null`.
+- **Writing a member makes it an ordinary object.** After `a.name = "Alice"` above, `a` is an
+  object like any other, and nothing about it is `null`.
+- **What the language makes is `{}`.** A missing argument, a bare `return`, a function without a
+  `return`, and an object a built-in builds — `MERGE(null, null)`, `REMOVE_KEY(null, "k")` — are
+  `{}`. This is the rule called **no implicit null**: `null` comes into a program only through the
+  `null` literal or through data — `JSON_PARSE`, `READ_JSON_FILE`, a value from the host.
+- **What fails on `{}` fails on `null`**, with the same message: a condition
+  (`Condition requires a boolean value. Got object`), arithmetic, reading a member that is not
+  there, a function that needs an array.
+
+A script that must know which of the two it holds asks how the value is written:
+`JSON_FORMAT(v) == "null"`.
 
 ### Number Representation
 
@@ -206,7 +246,7 @@ Division by zero is a runtime error.
 | `>=` | greater or equal | number >= number |
 | `<=` | less or equal | number <= number |
 
-Equality (`==`, `!=`) works across all types. Values are compared by content, not identity — `{} == {}` is `true`. `null` equals only itself: `null == null` is `true`; against any other value (including `{}`) it is `false`. Relational operators (`>`, `<`, `>=`, `<=`) require both operands to be numbers.
+Equality (`==`, `!=`) works across all types. Values are compared by content, not identity — `{} == {}` is `true`. `null` is the empty object, so `null == {}` is `true` too ([`null` is the empty object](#null-is-the-empty-object)). Relational operators (`>`, `<`, `>=`, `<=`) require both operands to be numbers.
 
 ### Logical
 
@@ -1447,7 +1487,7 @@ all-whitespace text.
 
 | Function | Description |
 |---|---|
-| `TYPE_OF(v)` | Returns type name: `"number"`, `"string"`, `"boolean"`, `"array"`, `"object"`, `"null"` |
+| `TYPE_OF(v)` | Returns type name: `"number"`, `"string"`, `"boolean"`, `"array"`, `"object"`. `TYPE_OF(null)` is `"object"` ([`null` is the empty object](#null-is-the-empty-object)); it was `"null"` until spec v0.41.0. |
 
 ### String Functions
 
@@ -1585,8 +1625,8 @@ the letters `A` and `Z` on JavaScript.
 
 #### Data That May Not Be There
 
-Reading a member that is not there is a runtime error, and so is reading a member of a number, a
-boolean or `null`. Data from outside — a JSON file, an HTTP response — often has a member in one
+Reading a member that is not there is a runtime error, and so is reading a member of a number or a
+boolean. Data from outside — a JSON file, an HTTP response — often has a member in one
 record and not in the next, several levels down. `HAS_KEY` asks first, and `GET` reads and reports
 whether it could (spec v0.38.0):
 
@@ -1659,7 +1699,7 @@ Added in spec v0.10.0. See [Genuine Results, `FAIL`, and `UNWRAP`](#genuine-resu
 
 | Function | Description |
 |---|---|
-| `JSON_PARSE(s)` | Parse JSON string. Returns Result: `ok` with parsed value, `error` on invalid JSON ([JSON text](#json-text)) or on a numeral too large to represent ([below](#numbers-and-json), spec v0.35.0). JSON `null` is preserved as `null` (was normalized to `{}` until spec v0.7.0). |
+| `JSON_PARSE(s)` | Parse JSON string. Returns Result: `ok` with parsed value, `error` on invalid JSON ([JSON text](#json-text)) or on a numeral too large to represent ([below](#numbers-and-json), spec v0.35.0). JSON `null` is preserved as `null` — the empty object, written `null` ([`null` is the empty object](#null-is-the-empty-object)); it was normalized to `{}` until spec v0.7.0. |
 | `JSON_FORMAT(v)` | Convert any value to JSON string. `null` serializes as `null`, so `JSON_PARSE`/`JSON_FORMAT` round-trip losslessly. Every number can be written, since numbers are finite ([below](#numbers-and-json)). |
 
 #### JSON text
@@ -2461,10 +2501,14 @@ When values are printed or displayed:
 | string | no quotes | `hello` |
 | boolean | lowercase | `true` |
 | empty object | braces | `{}` |
+| `null` | the word, no quotes | `null` |
 | array | bracketed | `[ 1, 2, 'hello' ]` |
 | object | braced | `{ "name": 'Alice', "age": 30 }` |
 
 Strings inside arrays and objects are displayed with single quotes. Top-level strings printed via `PRINT` have no quotes.
+
+`null` is the empty object, and the only value with two ways of being written: `null` where it came
+in as `null`, `{}` otherwise ([`null` is the empty object](#null-is-the-empty-object)).
 
 ### Number display (spec v0.14.0)
 
@@ -2581,6 +2625,43 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.41.0 — `null` is the empty object
+
+Breaking. `null` was a seventh type (spec v0.8.0): a value a function could return, that equalled
+only itself, and that failed wherever it was used — so a script that read JSON had to check for it
+before every use. That made `null` a second "no value" beside `{}`, which the language was built
+not to have.
+
+- **`null` is the empty object `{}`, written the way JSON writes it**
+  ([`null` is the empty object](#null-is-the-empty-object)). There are six types again.
+  `null == {}` is `true` and `TYPE_OF(null)` is `"object"`.
+- **Whatever works on `{}` works on `null`.** `LEN(null)` is `0`; `KEYS`, `VALUES` and `ENTRIES`
+  give `[]`; `HAS_KEY(null, "k")` is `false` and `GET(null, "k")` is not there; a loop over `null`
+  runs zero times; `MERGE` and `REMOVE_KEY` take it. Each of these was a runtime error.
+- **A member can be written into it**: `a = null` and then `a.name = "Alice"` gives
+  `{ "name": 'Alice' }`, an ordinary object. This was `Property 'name' does not exist`.
+- **Only how it is written out differs.** `PRINT`, `TO_STRING`, string concatenation,
+  `JSON_FORMAT` and `WRITE_JSON_FILE` write `null`, as before, and the writing stays with the value
+  through assignment, arguments, return values and containers. So JSON round-trips as it did,
+  copied member by member too. `JSON_FORMAT(v) == "null"` tells the two apart.
+- **What fails on `{}` fails on `null`, and the messages name an object**:
+  `Condition requires a boolean value. Got object` (it was `Got null`),
+  `Addition requires numeric or string operands. Got object + number`,
+  `'otherwise' needs a Result, but x is an object` (it was `x is null`). `Cannot iterate over null`
+  is gone. Reading a member of `null` is `Property 'name' does not exist`, as it was.
+- **A function that returns `null` returns no value**, as one that returns `{}` does, and its
+  caller needs no check. So an `onstop` block that returns `null` leaves the stop's message in the
+  entry.
+
+Migration: nothing fails at load, so look for these three.
+`x == null` is now `true` for `{}` as well, and `x == {}` for `null`: a script that told the two
+apart with `==` asks `JSON_FORMAT(x) == "null"`. `TYPE_OF(x) == "null"` is never `true`: write
+`x == null`. A script that relied on an error to stop at a `null` — a loop over it, `LEN` of it —
+now goes on with nothing. Everything else that changed was an error before.
+
+The Java 25 and JavaScript runtimes implement this; the Rust runtime follows, and the frozen
+Java 7/8 runtime does not.
 
 ### v0.40.0 — `onerror` and `onstop`: one word each, naming what happened
 

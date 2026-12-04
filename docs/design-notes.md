@@ -4,6 +4,12 @@ Open design questions for the ProperTee language. This file is the **index**; th
 
 Snapshot: **2026-07-05**, spec v0.12.0. Update this file when issues close or new ones are filed.
 
+## Landed — spec v0.41.0: `null` is the empty object (2026-12-04)
+
+| Item | Resolution |
+|---|---|
+| A function could return `null`, and a script had to check for it before every use — a second "no value" beside `{}` (no issue — raised and decided by the user) | **Breaking**: `null` is no longer a seventh type but the empty object `{}`, written the way JSON writes it. Whatever works on `{}` works on `null` (`null == {}`, `TYPE_OF` → `"object"`, `LEN` is 0, a loop runs zero times, a member can be written into it); only display and JSON write the two differently, and the writing stays with the value, so JSON round-trips as before, member by member too. Supersedes the "seventh value type" of v0.8.0 below; "no implicit null" stays — the language never writes `null` on its own. Rejected on the way: a runtime error when a function returns `null` (the script still has to check), and `null` living only inside arrays and objects, read out as `{}` (a member-by-member copy lost it). Nothing fails at load, so the migration note lists what to look for. |
+
 ## Landed — spec v0.12.0: reserved all-uppercase function namespace (2026-07-05)
 
 | Item | Resolution |

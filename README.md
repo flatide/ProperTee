@@ -1,4 +1,4 @@
-# ProperTee v0.40.0
+# ProperTee v0.41.0
 
 **ProperTee** is a lightweight scripting language for property-based data processing. It features intuitive syntax, powerful dynamic access patterns, and cooperative multithreading — designed for configuration, data transformation, and embedding in host applications.
 
@@ -14,7 +14,7 @@
 - **User-defined functions**: `function` keyword for reusable logic
 - **Cooperative multithreading**: `multi` blocks for deterministic, race-free concurrency (overlapping I/O waits) with thread purity
 - **Comments**: Single-line (`//`) and block (`/* */`) comments
-- **No implicit null**: Empty object `{}` is the no-value sentinel; `null` exists only as data, for lossless JSON round-trips
+- **No null to check for**: the empty object `{}` is the "no value", and `null` is that empty object written the way JSON writes it — a script treats the two alike, and JSON round-trips unchanged
 - **External function integration**: `registerExternal()` with Result pattern for host I/O
 - **Function-only imports**: `import util.file as file` with private module globals and explicit
   `file::function(...)` calls
