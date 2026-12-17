@@ -1,4 +1,4 @@
-# ProperTee v0.43.0
+# ProperTee v0.44.0
 
 **ProperTee** is a lightweight scripting language for property-based data processing. It features intuitive syntax, powerful dynamic access patterns, and cooperative multithreading — designed for configuration, data transformation, and embedding in host applications.
 

@@ -4,6 +4,12 @@ Open design questions for the ProperTee language. This file is the **index**; th
 
 Snapshot: **2026-07-05**, spec v0.12.0. Update this file when issues close or new ones are filed.
 
+## Landed — spec v0.44.0: the file encodings are a closed list (2026-12-18)
+
+| Item | Resolution |
+|---|---|
+| v0.43.0 let a runtime know more encodings than the six every runtime knows, so the runtimes differed: Java took about a hundred JDK charsets and the JDK's aliases, Rust the six under those aliases, the JavaScript playground the six under the spec's names (no issue — raised by the user while porting v0.43.0 to Rust: the encodings the spec supports officially need to be limited) | The six encodings — `UTF-8`, `US-ASCII`, `ISO-8859-1`, `windows-1252`, `EUC-KR`, `CP949` — are the only ones, and their names are the eleven of the table (`UTF8`, `ASCII`, `LATIN1`, `CP1252`, `MS949` being the second names), in any letter case. No runtime takes another encoding or another name; any other name is `READ_FILE() unsupported encoding 'Shift_JIS'`. **Why closed rather than "at least these":** an encoding is a table, and a runtime that borrows its platform's tables borrows that platform's variants and aliases too (the JDK's `Cp949` is IBM's code page; WHATWG's `euc-kr` is `CP949`; its `latin1` is `windows-1252`), so "may know more" made a script's meaning depend on where it ran. A closed list can be checked byte for byte in every runtime. **Why the names are closed as well:** the playground took only the spec's names, so a JDK alias that worked in Java and Rust failed there. A file in another encoding is still read and written back byte for byte as `ISO-8859-1`. Breaking only against runtimes that took more (Java 0.57.0–0.58.0, Rust 0.8.0) |
+
 ## Landed — spec v0.43.0: file encodings (2026-12-17)
 
 | Item | Resolution |

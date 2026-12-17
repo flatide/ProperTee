@@ -1,4 +1,4 @@
-# ProperTee Language Specification v0.43.0
+# ProperTee Language Specification v0.44.0
 
 ## Overview
 
@@ -1875,7 +1875,7 @@ text is written as bytes, so a file is converted by reading it with one encoding
 with another. `READ_JSON_FILE` and `WRITE_JSON_FILE` take none, because JSON is UTF-8;
 `JSON_PARSE(UNWRAP(READ_FILE(path, "EUC-KR")))` reads a JSON file that is not.
 
-Every runtime knows these encodings, by either name and in any letter case:
+These are the encodings, in every runtime. Either name is taken, in any letter case:
 
 | Encoding | Also | |
 |---|---|---|
@@ -1886,12 +1886,17 @@ Every runtime knows these encodings, by either name and in any letter case:
 | `EUC-KR` | | Korean: KS X 1001, two bytes of 0xA1–0xFE each for a character beyond ASCII. |
 | `CP949` | `MS949` | Korean as Windows writes it: `EUC-KR` and the Hangul syllables `EUC-KR` lacks. A Korean file that is not valid `EUC-KR` is usually this. |
 
-A runtime may know more, under the names IANA registers — `Shift_JIS`, `GBK`, `Big5`,
-`ISO-8859-15` — but only encodings in which ASCII text is the same bytes as in ASCII: that is what
-lets a file be split into lines before it is decoded. `UTF-16`, `UTF-32` and EBCDIC are not, so no
-runtime takes them. A name the runtime cannot use is an error Result,
-`READ_FILE() unsupported encoding 'UTF-16'` — from `FILE_LINES`, a runtime error with that
-message — and nothing is read or written.
+The list is closed (spec v0.44.0): every runtime takes these six encodings under these eleven
+names, and no runtime takes another encoding or another name for one of these — not `Shift_JIS`
+or `GBK`, which the platform a runtime is built on may well know, and not `latin-1` or `euckr`.
+A script that names an encoding therefore runs alike in every runtime, and a file is the same text
+in each. Any other name is an error Result, `READ_FILE() unsupported encoding 'UTF-16'` — from
+`FILE_LINES`, a runtime error with that message — and nothing is read or written.
+
+All six write ASCII text as the bytes ASCII gives it, which is what lets a file be split into
+lines before it is decoded; `UTF-16` and `UTF-32` do not. A file in an encoding that is not in the
+list can still be read and written back byte for byte as `ISO-8859-1`, though not as the text it
+is.
 
 Nothing is replaced or left out on the way:
 
@@ -2706,6 +2711,29 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.44.0 — file encodings: the list is closed
+
+No grammar change. v0.43.0 named six encodings every runtime knows and let a runtime know more, so
+which encodings a script could name — and by which names — depended on the runtime it ran in. The
+Java runtime took every charset of its JDK that keeps ASCII as it is, about a hundred, each under
+the JDK's aliases (`Shift_JIS`, `GBK`; `l1`, `euckr`, `ksc5601`); the Rust runtime took the six
+under those aliases; the JavaScript playground took the six under the names of the spec.
+
+- **The six encodings are the only ones**: `UTF-8`, `US-ASCII`, `ISO-8859-1`, `windows-1252`,
+  `EUC-KR` and `CP949`. No runtime takes another. See [File encodings](#file-encodings).
+- **Their names are the eleven of the table**, in any letter case: `UTF-8`/`UTF8`,
+  `US-ASCII`/`ASCII`, `ISO-8859-1`/`LATIN1`, `windows-1252`/`CP1252`, `EUC-KR`, `CP949`/`MS949`.
+  No runtime takes another name for one of them.
+- **Any other name is the error it was for a name no runtime knew**:
+  `READ_FILE() unsupported encoding 'Shift_JIS'`. A file in an encoding that is not in the list is
+  still read and written back byte for byte as `ISO-8859-1`.
+
+Breaking only where a runtime took more than the spec asked of it: a script that named another
+encoding, or one of the six by another name, in the Java runtime (0.57.0, 0.58.0) or the Rust
+runtime (0.8.0) now gets the error Result. The Java 25 runtime implements this. The JavaScript
+playground already took exactly these. The Rust runtime follows, and the frozen Java 7/8 runtime
+has no file encodings.
 
 ### v0.43.0 — file encodings: reading and writing files that are not UTF-8
 
