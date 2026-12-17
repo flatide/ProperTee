@@ -44,6 +44,21 @@ For the fat jar (requires JDK 25):
 
 Both can also be overridden per launch configuration (`command` / `commandArgs`).
 
+The runtime's own options go into the same list, after the jar, and then apply to **Run** and to
+**Debug** alike (Debug since propertee2 **0.58.0**; older runtimes ignore them there):
+
+- `--show-shell` — what `SHELL` commands print is shown while they run, instead of only when the
+  script prints it (in the Debug Console it appears as stderr output)
+- `--show-result` — the script's result (its top-level `return` value, else the `result` global)
+  follows its output, as one line of JSON
+
+```jsonc
+"propertee.runtime.args": ["-jar", "/path/to/propertee2-<version>.jar", "--show-shell", "--show-result"]
+```
+
+Since propertee2 0.58.0 the Variables view, hovers and the Debug Console show values as JSON —
+`{"test":"hello"}`, `"hello"` — rather than in the form `PRINT` gives them.
+
 ## Installation
 
 ### As .vsix package
