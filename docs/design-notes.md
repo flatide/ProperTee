@@ -4,6 +4,12 @@ Open design questions for the ProperTee language. This file is the **index**; th
 
 Snapshot: **2026-07-05**, spec v0.12.0. Update this file when issues close or new ones are filed.
 
+## Landed — spec v0.42.0: several `LIST_DIR` name patterns in one (2026-12-17)
+
+| Item | Resolution |
+|---|---|
+| `LIST_DIR` / `LIST_DIR_NAMES` took one glob, so listing the `.txt` and the `.png` files meant the brace form or two calls (no issue — requested by the user, who proposed `,` or `;` as the separator) | `pattern` can hold several patterns separated by `,` or `;` — `LIST_DIR("/some", "*.txt, *.png")` — and an entry is kept when its name matches any one of them. Both separators are taken. Spaces next to a separator belong to neither pattern, so the form people write, with a space after the comma, does not silently look for names that begin with a space. Nothing separates inside `{...}` and `[...]`, so `{a,b}` alternatives are unchanged; `\,` and `\;` match the characters. One of them left empty is an error Result. Breaking only for a pattern that matched a literal `,` or `;` outside braces and sets. |
+
 ## Landed — spec v0.41.0: `null` is the empty object (2026-12-04)
 
 | Item | Resolution |

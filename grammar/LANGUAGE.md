@@ -1,4 +1,4 @@
-# ProperTee Language Specification v0.41.0
+# ProperTee Language Specification v0.42.0
 
 ## Overview
 
@@ -1764,7 +1764,7 @@ represent`). A script cannot make one now.
 | `WRITE_JSON_FILE(path, value)` | Serialize `value` as JSON — the same output as `JSON_FORMAT` — and write it to the file with a trailing newline, overwriting (spec v0.18.0). Returns Result: `ok` with `{}`. The counterpart of `READ_JSON_FILE`: the round-trip is lossless, first-class `null` included. |
 | `APPEND_FILE(path, content)` | Append string to file. Returns Result. |
 | `MKDIR(path)` | Create directory (including parents). Returns Result. |
-| `LIST_DIR(path, [pattern])` | List directory entries. Returns Result with array of `{name, type, size}` objects, sorted by name. `type` is `"dir"`, `"file"` or `"link"`; `pattern` keeps only the entries whose names match it, like `"*.csv"` (spec v0.27.0). See [Listing a directory](#listing-a-directory). |
+| `LIST_DIR(path, [pattern])` | List directory entries. Returns Result with array of `{name, type, size}` objects, sorted by name. `type` is `"dir"`, `"file"` or `"link"`; `pattern` keeps only the entries whose names match it, like `"*.csv"` (spec v0.27.0), or one of several, like `"*.png, *.jpg"` (spec v0.42.0). See [Listing a directory](#listing-a-directory). |
 | `LIST_DIR_NAMES(path, [pattern])` | Each entry's name and its own type, as an array of `{name, type}` objects sorted by name (spec v0.28.0; the names alone in v0.27.0). Returns Result. Links are not followed — every link is `"link"` — so it is much faster than `LIST_DIR` on a large directory or one full of links. See [Listing a directory](#listing-a-directory). |
 | `DELETE_FILE(path)` | Delete a single file. Directories are rejected. Returns Result. |
 
@@ -1900,6 +1900,22 @@ Matching is case-sensitive, except on Windows, where it ignores case as the file
 pattern is matched against names only — the directory listed is always `path` — so a pattern that
 is empty or contains `/` is an error Result, as is one that is not well formed (an unclosed `[` or
 `{`). A pattern that matches nothing gives an empty array.
+
+`pattern` can hold several patterns separated by `,` or `;` (spec v0.42.0). An entry is kept when
+its name matches any one of them, and it is listed once, sorted by name as always:
+
+```
+images = UNWRAP(LIST_DIR("/data/in", "*.png, *.jpg; *.gif"))
+```
+
+- Spaces next to a separator belong to neither pattern, so `"*.png, *.jpg"` reads as
+  `"*.png,*.jpg"`. Anywhere else a space is a character of the name.
+- Inside `{...}` a comma separates alternatives, as before, and `;` is a character; inside `[...]`
+  both are characters. `"*.{png,jpg}"` is still one pattern.
+- To match a name that holds `,` or `;`, write `\,` or `\;`: `"a\\,b.csv"` matches the name
+  `a,b.csv`.
+- One of them left empty — `"*.png,"`, `"a;;b"` — is an error Result, as an empty `pattern` is.
+  One that is not well formed is an error Result that names it.
 
 ### Timing
 
@@ -2625,6 +2641,25 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.42.0 — `LIST_DIR`: several name patterns in one
+
+No grammar change. `LIST_DIR` and `LIST_DIR_NAMES` took one glob, so a script that wanted the
+`.txt` and the `.png` files of a directory wrote the brace form `"*.{txt,png}"` — which fits only
+patterns that differ in one piece — or listed the directory twice and joined the two arrays.
+
+- **`pattern` can hold several patterns separated by `,` or `;`**:
+  `LIST_DIR("/some", "*.txt, *.png")`. An entry is kept when its name matches any one of them, and
+  it is listed once, sorted by name.
+- Spaces next to a separator belong to neither pattern. Inside `{...}` and `[...]` nothing
+  separates patterns, so `"*.{txt,png}"` works as before.
+- One of them left empty (`"*.txt,"`) is an error Result, as an empty `pattern` is.
+
+See [Listing a directory](#listing-a-directory). A script changes behavior only if its pattern
+used `,` or `;` outside `{...}` and `[...]` to match that character in a name: there it now
+separates two patterns, so write `\,` or `\;`. The Java 25 runtime implements this. The JavaScript
+runtime has no file system; its playground implements it over its virtual files. The Rust runtime
+follows, and the frozen Java 7/8 runtime does not implement it.
 
 ### v0.41.0 — `null` is the empty object
 
