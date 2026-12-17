@@ -1,4 +1,4 @@
-# ProperTee 언어 명세 v0.42.0
+# ProperTee 언어 명세 v0.43.0
 
 ## 개요
 
@@ -1726,14 +1726,14 @@ v0.36.0 전에는 수의 범위를 넘는 소수 산술이 `Infinity`, `-Infinit
 |---|---|
 | `FILE_EXISTS(path)` | 파일 또는 디렉터리가 존재하면 `true` 반환. |
 | `FILE_INFO(path)` | Result 반환: `ok`와 `{type, size, modified}` — `size`는 바이트, `modified`는 에포크 밀리초이며 둘 다 정수 — 미존재 시 `error`. |
-| `READ_LINES(path, [start], [count])` | 파일에서 라인 읽기. `start`는 1-기반 (기본 1). `count`는 읽을 라인 수 제한. Result와 문자열 배열 반환. 파일 전체를 한 줄씩 처리하려면 `FILE_LINES`가 더 간단. |
-| `FILE_LINES(path)` | 파일의 줄들을 문자열 배열로 반환 (스펙 v0.26.0) — Result가 아닌 일반 배열: 읽을 수 없는 파일은 런타임 에러. 파일은 배열이 쓰이는 만큼만 읽으므로 크기와 상관없이 루프로 처리할 수 있음; [파일을 한 줄씩 처리하기](#파일을-한-줄씩-처리하기) 참고. |
-| `READ_FILE(path)` | 파일 전체를 하나의 문자열로 읽기 (스펙 v0.18.0). Result 반환: 파일 내용(UTF-8, 내용 그대로)이면 `ok`, 읽기 실패면 `error`. `WRITE_FILE`의 대응 함수; 큰 파일에는 `FILE_LINES`를 사용. |
+| `READ_LINES(path, [start], [count], [encoding])` | 파일에서 라인 읽기. `start`는 1-기반 (기본 1). `count`는 읽을 라인 수 제한. Result와 문자열 배열 반환. `encoding`은 파일이 UTF-8이 아닐 때 그 인코딩의 이름 (스펙 v0.43.0, [파일 인코딩](#파일-인코딩)); 언제나 마지막 인자이므로 `READ_LINES(path, "EUC-KR")`은 모든 줄을 읽음. 파일 전체를 한 줄씩 처리하려면 `FILE_LINES`가 더 간단. |
+| `FILE_LINES(path, [encoding])` | 파일의 줄들을 문자열 배열로 반환 (스펙 v0.26.0) — Result가 아닌 일반 배열: 읽을 수 없는 파일은 런타임 에러. 파일은 배열이 쓰이는 만큼만 읽으므로 크기와 상관없이 루프로 처리할 수 있음; [파일을 한 줄씩 처리하기](#파일을-한-줄씩-처리하기) 참고. `encoding`은 파일이 UTF-8이 아닐 때 그 인코딩의 이름 (스펙 v0.43.0, [파일 인코딩](#파일-인코딩)). |
+| `READ_FILE(path, [encoding])` | 파일 전체를 하나의 문자열로 읽기 (스펙 v0.18.0). Result 반환: 파일 내용(내용 그대로; UTF-8 또는 `encoding`이 가리키는 인코딩 — 스펙 v0.43.0, [파일 인코딩](#파일-인코딩))이면 `ok`, 읽기 실패면 `error`. `WRITE_FILE`의 대응 함수; 큰 파일에는 `FILE_LINES`를 사용. |
 | `READ_JSON_FILE(path)` | JSON 파일을 읽어서 한 번에 파싱 (스펙 v0.18.0). Result 반환: 파싱된 값(객체·배열·스칼라 — `JSON_PARSE`와 동일한 변환)이면 `ok`, 읽기 실패나 잘못된 JSON, 표현할 수 없을 만큼 큰 수면 `error`(`READ_JSON_FILE() value.size is a number too large to represent`, 스펙 v0.35.0). 선행 UTF-8 BOM은 무시. `READ_LINES` + `JOIN` + `JSON_PARSE` 관용구를 대체. |
-| `WRITE_FILE(path, content)` | 파일에 문자열 쓰기 (덮어쓰기). Result 반환. |
-| `WRITE_LINES(path, lines)` | 문자열 배열의 각 요소를 줄 단위로 쓰기 (각 줄 뒤에 줄바꿈). Result 반환. |
+| `WRITE_FILE(path, content, [encoding])` | 파일에 문자열 쓰기 (덮어쓰기). UTF-8로, 또는 `encoding`이 가리키는 인코딩으로 씀 (스펙 v0.43.0, [파일 인코딩](#파일-인코딩)). Result 반환. |
+| `WRITE_LINES(path, lines, [encoding])` | 문자열 배열의 각 요소를 줄 단위로 쓰기 (각 줄 뒤에 줄바꿈). UTF-8로, 또는 `encoding`이 가리키는 인코딩으로 씀 (스펙 v0.43.0). Result 반환. |
 | `WRITE_JSON_FILE(path, value)` | `value`를 JSON으로 직렬화 — `JSON_FORMAT`과 동일한 출력 — 해서 뒤에 줄바꿈 하나를 붙여 파일에 쓰기(덮어쓰기) (스펙 v0.18.0). Result 반환: 성공 시 `{}`와 `ok`. `READ_JSON_FILE`의 대응 함수: 왕복은 일급 `null`을 포함해 무손실. |
-| `APPEND_FILE(path, content)` | 파일에 문자열 추가. Result 반환. |
+| `APPEND_FILE(path, content, [encoding])` | 파일에 문자열 추가. UTF-8로, 또는 `encoding`이 가리키는 인코딩으로 씀 (스펙 v0.43.0). Result 반환. |
 | `MKDIR(path)` | 디렉터리 생성 (부모 포함). Result 반환. |
 | `LIST_DIR(path, [pattern])` | 디렉터리 항목 목록. Result와 `{name, type, size}` 객체 배열 반환. 이름순 정렬. `type`은 `"dir"`, `"file"`, `"link"` 중 하나; `pattern`을 주면 이름이 그 패턴에 맞는 항목만 남김. 예: `"*.csv"` (스펙 v0.27.0). 여러 패턴 중 하나에 맞는 항목을 남기려면 `"*.png, *.jpg"` (스펙 v0.42.0). [디렉터리 나열하기](#디렉터리-나열하기) 참고. |
 | `LIST_DIR_NAMES(path, [pattern])` | 각 항목의 이름과 그 항목 자체의 종류를 이름순으로 정렬된 `{name, type}` 객체 배열로 반환 (스펙 v0.28.0; v0.27.0에서는 이름만). Result 반환. 링크를 따라가지 않으므로 — 링크는 모두 `"link"` — 항목이 아주 많거나 링크가 많은 디렉터리에서 `LIST_DIR`보다 훨씬 빠름. [디렉터리 나열하기](#디렉터리-나열하기) 참고. |
@@ -1769,7 +1769,8 @@ end
 
 `FILE_LINES(path)`는 파일의 줄들을 평범한 문자열 배열로 반환합니다 — `UNWRAP(READ_LINES(path))`가
 주는 것과 같은 배열이며, 차이는 두 가지뿐입니다: 읽을 수 없는 파일은 error Result가 아니라
-런타임 에러이고, 선행 UTF-8 BOM(byte-order mark)은 제거됩니다.
+런타임 에러이고, 선행 UTF-8 BOM(byte-order mark)은 제거됩니다. `FILE_LINES(path, encoding)`은
+UTF-8이 아닌 파일을 읽습니다([파일 인코딩](#파일-인코딩)).
 
 ```
 lines = FILE_LINES("/data/users.csv")
@@ -1810,12 +1811,74 @@ do`. 상한 아래에서는 다른 배열과 똑같이 동작합니다.
   마지막 줄도 한 줄이고, 끝의 줄 끝 문자가 빈 줄을 하나 더 만들지는 않습니다. 빈 파일은 줄이
   없습니다.
 - 존재하지 않거나, 디렉터리이거나, 열 수 없는 파일은 호출 시점의 런타임 에러입니다
-  (`FILE_LINES() cannot read '/data/users.csv': no such file`). 잘못된 UTF-8과 호스트의 줄 길이
-  상한(기본 16 MB)을 넘는 줄은 그 줄에 도달했을 때의 런타임 에러이며 — 루프는 그 앞의 줄들을 이미
-  처리한 뒤입니다.
+  (`FILE_LINES() cannot read '/data/users.csv': no such file`). 파일의 인코딩으로 읽을 수 없는
+  줄(`line 3 is not valid UTF-8`)과 호스트의 줄 길이 상한(기본 16 MB)을 넘는 줄은 그 줄에 도달했을
+  때의 런타임 에러이며 — 루프는 그 앞의 줄들을 이미 처리한 뒤입니다.
 - 파일 읽기는 다른 파일 내장 함수처럼 호출한 스레드를 중단시킵니다([블로킹과
   중단](#블로킹과-중단)); 파일을 도는 `multi` 워커가 형제 스레드를 멈추지 않습니다.
 - 루프 반복 상한은 다른 배열과 똑같이 적용됩니다: 1000줄을 넘으면 `infinite`가 필요합니다.
+
+#### 파일 인코딩
+
+텍스트 파일은 UTF-8로 읽고 씁니다. 다른 인코딩의 파일 — 오래된 시스템이 쓴 파일이나 그런 시스템이
+읽을 파일 — 은 마지막 인자로 그 인코딩의 이름을 주어 읽고 씁니다 (스펙 v0.43.0):
+
+```
+text = UNWRAP(READ_FILE("/data/legacy.txt", "EUC-KR"))
+WRITE_FILE("/data/legacy.txt", REPLACE(text, "2024", "2025"), "EUC-KR")   // 쓰여 있던 인코딩 그대로
+WRITE_FILE("/data/legacy.utf8.txt", text)                                 // 또는 UTF-8로
+
+loop line in FILE_LINES("/data/legacy.csv", "CP949") infinite do
+    APPEND_FILE("/data/out.csv", line + "\r\n", "CP949")
+end
+```
+
+`READ_FILE`, `READ_LINES`, `FILE_LINES`, `WRITE_FILE`, `WRITE_LINES`, `APPEND_FILE`이 받습니다.
+`READ_LINES`에서는 `start`와 `count`가 있든 없든 마지막 인자입니다: `READ_LINES(path, "EUC-KR")`,
+`READ_LINES(path, 2, 10, "EUC-KR")`. 스크립트 안의 문자열은 어느 파일에서 왔든 그냥 텍스트입니다.
+인코딩은 파일의 바이트를 텍스트로 읽는 방법과 텍스트를 바이트로 쓰는 방법만 정하므로, 파일을 한
+인코딩으로 읽어 다른 인코딩으로 쓰면 변환됩니다. `READ_JSON_FILE`과 `WRITE_JSON_FILE`은 인코딩을
+받지 않습니다. JSON은 UTF-8이기 때문이며, UTF-8이 아닌 JSON 파일은
+`JSON_PARSE(UNWRAP(READ_FILE(path, "EUC-KR")))`로 읽습니다.
+
+모든 런타임이 아는 인코딩입니다. 두 이름 중 어느 것으로든, 대소문자를 가리지 않고 씁니다:
+
+| 인코딩 | 다른 이름 | |
+|---|---|---|
+| `UTF-8` | `UTF8` | 기본값. 이름을 써도 달라지는 것은 없습니다. |
+| `US-ASCII` | `ASCII` | 7비트 ASCII. 127을 넘는 바이트는 유효하지 않습니다. |
+| `ISO-8859-1` | `LATIN1` | Latin-1: 바이트 하나가 그 번호의 문자(U+0000~U+00FF)입니다. 어떤 파일이든 이 인코딩으로는 유효하고, 읽은 것을 쓰면 바이트 그대로 돌아가므로, 인코딩을 모르거나 섞여 있는 파일에도 씁니다. |
+| `windows-1252` | `CP1252` | Windows가 쓰는 서유럽 텍스트. 비워 둔 다섯 바이트(0x81, 0x8D, 0x8F, 0x90, 0x9D)는 유효하지 않습니다. |
+| `EUC-KR` | | 한국어: KS X 1001. ASCII 밖의 문자는 0xA1~0xFE 범위의 바이트 둘입니다. |
+| `CP949` | `MS949` | Windows가 쓰는 한국어: `EUC-KR`에 `EUC-KR`에 없는 한글 음절을 더한 것입니다. `EUC-KR`로 유효하지 않은 한국어 파일은 대개 이 인코딩입니다. |
+
+런타임은 IANA에 등록된 이름으로 더 많은 인코딩을 알 수 있습니다 — `Shift_JIS`, `GBK`, `Big5`,
+`ISO-8859-15` — 다만 ASCII 텍스트가 ASCII와 같은 바이트인 인코딩만입니다. 그래야 파일을 디코딩하기
+전에 줄로 나눌 수 있습니다. `UTF-16`, `UTF-32`, EBCDIC은 그렇지 않으므로 어떤 런타임도 받지
+않습니다. 런타임이 쓸 수 없는 이름은 error Result `READ_FILE() unsupported encoding 'UTF-16'`이고 —
+`FILE_LINES`에서는 같은 메시지의 런타임 에러 — 아무것도 읽거나 쓰지 않습니다.
+
+도중에 바뀌거나 빠지는 것은 없습니다:
+
+- **읽기**: 파일의 바이트가 그 인코딩으로 유효하지 않으면 실패하고, 메시지가 유효하지 않은 첫 줄을
+  알려 줍니다: `READ_FILE() cannot read '/data/legacy.txt': line 3 is not valid EUC-KR`. 인코딩
+  이름은 스크립트가 쓴 그대로 나옵니다. `READ_FILE`과 `READ_LINES`에서는 error Result이고 —
+  `READ_LINES`는 돌려주는 줄만 봅니다 — `FILE_LINES`에서는 그 줄에 도달했을 때의 런타임 에러입니다.
+  UTF-8도 이름을 썼든 안 썼든 마찬가지입니다(`line 3 is not valid UTF-8`): 다른 인코딩의 파일이
+  깨진 UTF-8로 읽히는 일은 없습니다.
+- **쓰기**: 텍스트에 그 인코딩으로 쓸 수 없는 문자가 있으면 실패하고, 메시지가 그런 첫 문자를
+  알려 줍니다: `WRITE_FILE() cannot write '/data/out.txt': '한' (U+D55C) is not in ISO-8859-1`.
+  아무것도 쓰지 않습니다 — 파일은 그대로이고, `APPEND_FILE`도 아무것도 덧붙이지 않습니다.
+
+그 밖의 규칙:
+
+- 줄은 어느 인코딩에서나 `\n`, `\r\n`, `\r`에서 끝나고, `WRITE_LINES`는 각 줄을 `\n`으로 끝냅니다.
+  `\r\n` 줄로 된 파일은 `READ_FILE`과 `WRITE_FILE`을 거쳐도 그대로이고, `READ_LINES`와
+  `FILE_LINES`는 줄 끝 문자를 뺀 줄을 줍니다.
+- BOM(byte-order mark)은 UTF-8에만 있습니다: `FILE_LINES`와 `READ_JSON_FILE`은 UTF-8에서만 BOM을
+  버리고, 다른 인코딩에서는 같은 세 바이트가 다른 바이트처럼 문자입니다.
+- `FILE_INFO`와 `LIST_DIR`의 `size`는 바이트 수이므로, 같은 텍스트라도 인코딩에 따라 크기가
+  다릅니다: `"한글"`은 UTF-8로 여섯 바이트, `EUC-KR`로 네 바이트입니다.
 
 #### 디렉터리 나열하기
 
@@ -2583,6 +2646,32 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 루프 반복 상한은 언어의 일부입니다(기본 1000, 호스트 설정 가능, `infinite`로 해제 — [무한 루프](#무한-루프) 참고). 그 밖의 자원 한계 — 재귀 깊이, 메모리 — 는 **호스트/런타임 재량**입니다: 소진하면 런이 실패하지만 정확한 에러 표면은 구현 정의입니다. 스크립트는 특정 재귀 깊이에 의존하면 안 됩니다. `FILE_LINES`의 통째 사용 상한(64 MB)과 줄 길이 상한(16 MB)도 마찬가지로 호스트가 설정할 수 있는 기본값입니다([파일을 한 줄씩 처리하기](#파일을-한-줄씩-처리하기)). JSON 글은 모든 런타임에서 고정된 1000단계 깊이까지 읽습니다([JSON 글](#json-글)).
 
 ## 변경 이력
+
+### v0.43.0 — 파일 인코딩: UTF-8이 아닌 파일 읽고 쓰기
+
+문법 변경 없음. 모든 텍스트 파일은 UTF-8이었습니다. 그래서 오래된 시스템이 다른 인코딩으로 쓴
+파일은 읽을 수 없었고 — 실패하거나 깨져서 들어왔습니다 — 그런 시스템이 읽을 파일을 쓸 방법도
+없었습니다.
+
+- **`READ_FILE`, `READ_LINES`, `FILE_LINES`, `WRITE_FILE`, `WRITE_LINES`, `APPEND_FILE`이 마지막
+  인자로 파일의 인코딩을 받습니다**: `READ_FILE(path, "EUC-KR")`,
+  `WRITE_FILE(path, text, "EUC-KR")`, `READ_LINES(path, "CP949")`. 주지 않으면 전처럼 UTF-8입니다.
+  [파일 인코딩](#파일-인코딩) 참고.
+- **모든 런타임이 `UTF-8`, `US-ASCII`, `ISO-8859-1`, `windows-1252`, `EUC-KR`, `CP949`를 알고**, 더
+  알 수도 있습니다. `ISO-8859-1`은 어떤 파일이든 읽고 바이트 그대로 다시 씁니다. ASCII 텍스트가
+  ASCII와 같은 바이트가 아닌 인코딩 — `UTF-16`, `UTF-32`, EBCDIC — 은 받지 않습니다:
+  `READ_FILE() unsupported encoding 'UTF-16'`.
+- **바뀌거나 빠지는 것은 없습니다.** 인코딩으로 유효하지 않은 파일은 읽지 않습니다:
+  `READ_FILE() cannot read '/data/legacy.txt': line 3 is not valid EUC-KR`. 인코딩에 없는 문자가 든
+  텍스트는 쓰지 않고, 파일은 그대로 남습니다:
+  `WRITE_FILE() cannot write '/data/out.txt': '한' (U+D55C) is not in ISO-8859-1`.
+- **UTF-8도 같습니다.** 유효한 UTF-8이 아닌 파일을 `READ_FILE`과 `READ_LINES`가 어떻게 하는지는
+  런타임에 맡겨져 있었습니다. 이제 위의 error Result입니다(`line 3 is not valid UTF-8`).
+  `FILE_LINES`에서는 이미 런타임 에러였습니다.
+
+마지막 인자를 하나 더 넘기던 호출만 동작이 바뀝니다. 그 인자는 무시되었습니다. Java 25 런타임이
+구현합니다. JavaScript 런타임에는 파일 시스템이 없고, playground가 가상 파일 위에 구현합니다. Rust
+런타임이 뒤따르며, 동결된 Java 7/8 런타임은 구현하지 않습니다.
 
 ### v0.42.0 — `LIST_DIR`: 이름 패턴 여러 개를 하나로
 

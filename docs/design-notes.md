@@ -4,6 +4,12 @@ Open design questions for the ProperTee language. This file is the **index**; th
 
 Snapshot: **2026-07-05**, spec v0.12.0. Update this file when issues close or new ones are filed.
 
+## Landed — spec v0.43.0: file encodings (2026-12-17)
+
+| Item | Resolution |
+|---|---|
+| Every text file was UTF-8, so a legacy file in another encoding could not be read and written back (no issue — requested by the user, who asked for built-in support) | `READ_FILE`, `READ_LINES`, `FILE_LINES`, `WRITE_FILE`, `WRITE_LINES` and `APPEND_FILE` take the file's encoding as their last argument: `READ_FILE(path, "EUC-KR")`. An argument on the existing functions rather than new ones or an options object, because the encoding is a property of the file each of them touches; in `READ_LINES` it is the last argument wherever that is, so `start` and `count` need not be written to reach it. Every runtime knows `UTF-8`, `US-ASCII`, `ISO-8859-1`, `windows-1252`, `EUC-KR` and `CP949`; a runtime may know more, but only encodings that write ASCII as ASCII, which lets a file be split into lines before it is decoded — `UTF-16`, `UTF-32` and EBCDIC are refused. `EUC-KR` is strict KS X 1001, as Java, Python and iconv read it, and `CP949` is the Windows superset (not IBM's code page 949, which Java gives that name). Nothing is replaced: bytes that are not valid are an error naming the line, a character the encoding lacks is an error naming it and nothing is written. The same rule now covers UTF-8, where `READ_FILE` / `READ_LINES` had been left to the runtime. JSON files stay UTF-8. Non-breaking apart from a last argument that used to be ignored. |
+
 ## Landed — spec v0.42.0: several `LIST_DIR` name patterns in one (2026-12-17)
 
 | Item | Resolution |

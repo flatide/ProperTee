@@ -1,4 +1,4 @@
-# ProperTee Language Specification v0.42.0
+# ProperTee Language Specification v0.43.0
 
 ## Overview
 
@@ -1755,14 +1755,14 @@ represent`). A script cannot make one now.
 |---|---|
 | `FILE_EXISTS(path)` | Returns `true` if file or directory exists. |
 | `FILE_INFO(path)` | Returns Result: `ok` with `{type, size, modified}` — `size` in bytes and `modified` in epoch milliseconds, both integers — `error` if not found. |
-| `READ_LINES(path, [start], [count])` | Read lines from file. `start` is 1-based (default 1). `count` limits lines read. Returns Result with string array. To go through a whole file line by line, `FILE_LINES` is simpler. |
-| `FILE_LINES(path)` | The file's lines as an array of strings (spec v0.26.0) — a plain array, not a Result: a file that cannot be read is a runtime error. The file is read as the array is used, so a file of any size can be gone through with a loop; see [Going through a file line by line](#going-through-a-file-line-by-line). |
-| `READ_FILE(path)` | Read the whole file as one string (spec v0.18.0). Returns Result: `ok` with the file content (UTF-8, content-exact), `error` on a read failure. The counterpart of `WRITE_FILE`; for large files use `FILE_LINES`. |
+| `READ_LINES(path, [start], [count], [encoding])` | Read lines from file. `start` is 1-based (default 1). `count` limits lines read. Returns Result with string array. `encoding` names the file's encoding when it is not UTF-8 (spec v0.43.0, [File encodings](#file-encodings)); it is always the last argument, so `READ_LINES(path, "EUC-KR")` reads every line. To go through a whole file line by line, `FILE_LINES` is simpler. |
+| `FILE_LINES(path, [encoding])` | The file's lines as an array of strings (spec v0.26.0) — a plain array, not a Result: a file that cannot be read is a runtime error. The file is read as the array is used, so a file of any size can be gone through with a loop; see [Going through a file line by line](#going-through-a-file-line-by-line). `encoding` names the file's encoding when it is not UTF-8 (spec v0.43.0, [File encodings](#file-encodings)). |
+| `READ_FILE(path, [encoding])` | Read the whole file as one string (spec v0.18.0). Returns Result: `ok` with the file content (content-exact; UTF-8, or the `encoding` named — spec v0.43.0, [File encodings](#file-encodings)), `error` on a read failure. The counterpart of `WRITE_FILE`; for large files use `FILE_LINES`. |
 | `READ_JSON_FILE(path)` | Read a JSON file and parse it in one call (spec v0.18.0). Returns Result: `ok` with the parsed value (object, array, or scalar — same conversion as `JSON_PARSE`), `error` on a read failure, invalid JSON, or a numeral too large to represent (`READ_JSON_FILE() value.size is a number too large to represent`, spec v0.35.0). A leading UTF-8 BOM is ignored. Replaces the `READ_LINES` + `JOIN` + `JSON_PARSE` idiom. |
-| `WRITE_FILE(path, content)` | Write string to file (overwrite). Returns Result. |
-| `WRITE_LINES(path, lines)` | Write array of strings as lines (each followed by newline). Returns Result. |
+| `WRITE_FILE(path, content, [encoding])` | Write string to file (overwrite), as UTF-8 or in the `encoding` named (spec v0.43.0, [File encodings](#file-encodings)). Returns Result. |
+| `WRITE_LINES(path, lines, [encoding])` | Write array of strings as lines (each followed by newline), as UTF-8 or in the `encoding` named (spec v0.43.0). Returns Result. |
 | `WRITE_JSON_FILE(path, value)` | Serialize `value` as JSON — the same output as `JSON_FORMAT` — and write it to the file with a trailing newline, overwriting (spec v0.18.0). Returns Result: `ok` with `{}`. The counterpart of `READ_JSON_FILE`: the round-trip is lossless, first-class `null` included. |
-| `APPEND_FILE(path, content)` | Append string to file. Returns Result. |
+| `APPEND_FILE(path, content, [encoding])` | Append string to file, as UTF-8 or in the `encoding` named (spec v0.43.0). Returns Result. |
 | `MKDIR(path)` | Create directory (including parents). Returns Result. |
 | `LIST_DIR(path, [pattern])` | List directory entries. Returns Result with array of `{name, type, size}` objects, sorted by name. `type` is `"dir"`, `"file"` or `"link"`; `pattern` keeps only the entries whose names match it, like `"*.csv"` (spec v0.27.0), or one of several, like `"*.png, *.jpg"` (spec v0.42.0). See [Listing a directory](#listing-a-directory). |
 | `LIST_DIR_NAMES(path, [pattern])` | Each entry's name and its own type, as an array of `{name, type}` objects sorted by name (spec v0.28.0; the names alone in v0.27.0). Returns Result. Links are not followed — every link is `"link"` — so it is much faster than `LIST_DIR` on a large directory or one full of links. See [Listing a directory](#listing-a-directory). |
@@ -1799,6 +1799,7 @@ end
 `FILE_LINES(path)` returns the lines of a file as an ordinary array of strings — the array
 `UNWRAP(READ_LINES(path))` would give, with two differences: a file that cannot be read is a
 runtime error rather than an error Result, and a leading UTF-8 byte-order mark is dropped.
+`FILE_LINES(path, encoding)` reads a file that is not UTF-8 ([File encodings](#file-encodings)).
 
 ```
 lines = FILE_LINES("/data/users.csv")
@@ -1842,13 +1843,77 @@ Other rules:
   a terminator still counts; a trailing terminator does not add an empty line. An empty file has
   no lines.
 - A file that does not exist, is a directory, or cannot be opened is a runtime error at the call
-  (`FILE_LINES() cannot read '/data/users.csv': no such file`). Invalid UTF-8 and a line longer
-  than the host's line limit (16 MB by default) are runtime errors raised when that line is
-  reached — a loop has by then processed the lines before it.
+  (`FILE_LINES() cannot read '/data/users.csv': no such file`). A line that is not valid in the
+  file's encoding (`line 3 is not valid UTF-8`) and a line longer than the host's line limit
+  (16 MB by default) are runtime errors raised when that line is reached — a loop has by then
+  processed the lines before it.
 - Reading the file suspends the calling thread like the other file built-ins ([Blocking and
   Suspension](#blocking-and-suspension)); a `multi` worker looping over a file does not stall its
   siblings.
 - The loop-iteration cap applies as to any array: more than 1000 lines need `infinite`.
+
+#### File encodings
+
+A text file is read and written as UTF-8. A file in another encoding — one an older system wrote,
+or reads — is read and written by naming its encoding as the last argument (spec v0.43.0):
+
+```
+text = UNWRAP(READ_FILE("/data/legacy.txt", "EUC-KR"))
+WRITE_FILE("/data/legacy.txt", REPLACE(text, "2024", "2025"), "EUC-KR")   // back as it was written
+WRITE_FILE("/data/legacy.utf8.txt", text)                                 // or as UTF-8
+
+loop line in FILE_LINES("/data/legacy.csv", "CP949") infinite do
+    APPEND_FILE("/data/out.csv", line + "\r\n", "CP949")
+end
+```
+
+`READ_FILE`, `READ_LINES`, `FILE_LINES`, `WRITE_FILE`, `WRITE_LINES` and `APPEND_FILE` take it. In
+`READ_LINES` it is the last argument whether or not `start` and `count` are given:
+`READ_LINES(path, "EUC-KR")`, `READ_LINES(path, 2, 10, "EUC-KR")`. A string in a script is text,
+whatever file it came from: the encoding only says how a file's bytes are read as text and how
+text is written as bytes, so a file is converted by reading it with one encoding and writing it
+with another. `READ_JSON_FILE` and `WRITE_JSON_FILE` take none, because JSON is UTF-8;
+`JSON_PARSE(UNWRAP(READ_FILE(path, "EUC-KR")))` reads a JSON file that is not.
+
+Every runtime knows these encodings, by either name and in any letter case:
+
+| Encoding | Also | |
+|---|---|---|
+| `UTF-8` | `UTF8` | The default. Naming it changes nothing. |
+| `US-ASCII` | `ASCII` | Seven-bit ASCII. A byte above 127 is not valid. |
+| `ISO-8859-1` | `LATIN1` | Latin-1: each byte is the character with that number, U+0000 to U+00FF. Every file is valid in it, and what was read is written back byte for byte, so it also serves for a file whose encoding is unknown or mixed. |
+| `windows-1252` | `CP1252` | Western European text as Windows writes it. The five bytes it leaves unassigned (0x81, 0x8D, 0x8F, 0x90, 0x9D) are not valid. |
+| `EUC-KR` | | Korean: KS X 1001, two bytes of 0xA1–0xFE each for a character beyond ASCII. |
+| `CP949` | `MS949` | Korean as Windows writes it: `EUC-KR` and the Hangul syllables `EUC-KR` lacks. A Korean file that is not valid `EUC-KR` is usually this. |
+
+A runtime may know more, under the names IANA registers — `Shift_JIS`, `GBK`, `Big5`,
+`ISO-8859-15` — but only encodings in which ASCII text is the same bytes as in ASCII: that is what
+lets a file be split into lines before it is decoded. `UTF-16`, `UTF-32` and EBCDIC are not, so no
+runtime takes them. A name the runtime cannot use is an error Result,
+`READ_FILE() unsupported encoding 'UTF-16'` — from `FILE_LINES`, a runtime error with that
+message — and nothing is read or written.
+
+Nothing is replaced or left out on the way:
+
+- **Reading** a file whose bytes are not valid in the encoding fails, and the message names the
+  first line that is not: `READ_FILE() cannot read '/data/legacy.txt': line 3 is not valid EUC-KR`.
+  The encoding is written as the script wrote it. From `READ_FILE` and `READ_LINES` that is an
+  error Result — `READ_LINES` looks only at the lines it returns — and from `FILE_LINES` the
+  runtime error it raises when the line is reached. It is so for UTF-8 as well, named or not
+  (`line 3 is not valid UTF-8`): a file in another encoding is never read as damaged UTF-8.
+- **Writing** text with a character the encoding has no bytes for fails, and the message names the
+  first such character: `WRITE_FILE() cannot write '/data/out.txt': '한' (U+D55C) is not in
+  ISO-8859-1`. Nothing is written — the file is as it was, and `APPEND_FILE` has added nothing.
+
+Other rules:
+
+- Lines end at `\n`, `\r\n` or `\r` in every encoding, and `WRITE_LINES` ends each line with `\n`.
+  A file with `\r\n` lines keeps them through `READ_FILE` and `WRITE_FILE`; `READ_LINES` and
+  `FILE_LINES` give the lines without their terminators.
+- A byte-order mark belongs to UTF-8 only: `FILE_LINES` and `READ_JSON_FILE` drop one there, and
+  in another encoding the same three bytes are characters like any others.
+- `FILE_INFO` and `LIST_DIR` give a file's `size` in bytes, so the same text has a different size
+  in a different encoding: `"한글"` is six bytes as UTF-8 and four as `EUC-KR`.
 
 #### Listing a directory
 
@@ -2641,6 +2706,33 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.43.0 — file encodings: reading and writing files that are not UTF-8
+
+No grammar change. Every text file was UTF-8, so a file an older system wrote in another encoding
+could not be read — it failed, or came in damaged — and nothing could be written for such a system
+to read.
+
+- **`READ_FILE`, `READ_LINES`, `FILE_LINES`, `WRITE_FILE`, `WRITE_LINES` and `APPEND_FILE` take
+  the file's encoding as their last argument**: `READ_FILE(path, "EUC-KR")`,
+  `WRITE_FILE(path, text, "EUC-KR")`, `READ_LINES(path, "CP949")`. Without it a file is UTF-8, as
+  before. See [File encodings](#file-encodings).
+- **Every runtime knows `UTF-8`, `US-ASCII`, `ISO-8859-1`, `windows-1252`, `EUC-KR` and `CP949`**,
+  and may know more. `ISO-8859-1` reads any file and writes it back byte for byte. Encodings in
+  which ASCII text is not the same bytes as in ASCII — `UTF-16`, `UTF-32`, EBCDIC — are not taken:
+  `READ_FILE() unsupported encoding 'UTF-16'`.
+- **Nothing is replaced or left out.** A file that is not valid in its encoding is not read:
+  `READ_FILE() cannot read '/data/legacy.txt': line 3 is not valid EUC-KR`. Text with a character
+  the encoding cannot hold is not written, and the file stays as it was:
+  `WRITE_FILE() cannot write '/data/out.txt': '한' (U+D55C) is not in ISO-8859-1`.
+- **The same holds for UTF-8.** What `READ_FILE` and `READ_LINES` do with a file that is not valid
+  UTF-8 was left to the runtime; it is now the error Result above (`line 3 is not valid UTF-8`),
+  as it already was a runtime error from `FILE_LINES`.
+
+A call changes behavior only if it passed an extra last argument, which was ignored. The Java 25
+runtime implements this. The JavaScript runtime has no file system; its playground implements it
+over its virtual files. The Rust runtime follows, and the frozen Java 7/8 runtime does not
+implement it.
 
 ### v0.42.0 — `LIST_DIR`: several name patterns in one
 
