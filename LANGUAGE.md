@@ -1,4 +1,4 @@
-# ProperTee Language Specification v0.44.0
+# ProperTee Language Specification v0.45.0
 
 ## Overview
 
@@ -595,7 +595,7 @@ A function call `NAME(...)` resolves in this order (specified since spec v0.11.0
 2. A script-defined function named `NAME`.
 3. Built-in functions and host-registered external functions.
 
-A script-defined function therefore **shadows** any same-named built-in or external function — and a spec release adding new built-ins can never change what an existing script's calls resolve to. Within step 3, an external registered under a catalog built-in's name replaces that built-in. The **interpreter-dispatched names** — `PRINT`, `PRINTF`, `SLEEP`, `FAIL`, `UNWRAP`, `STOP_THREAD`, `KILL_THREAD` — cannot be replaced at all: registering an external under one of them is a **host-API error** at registration time (spec v0.13.0, `PRINTF` since v0.30.0, `STOP_THREAD`/`KILL_THREAD` since v0.39.0; previously `PRINT`/`SLEEP` were implementation-defined and a `FAIL`/`UNWRAP` registration was silently ignored).
+A script-defined function therefore **shadows** any same-named built-in or external function — and a spec release adding new built-ins can never change what an existing script's calls resolve to. Within step 3, an external registered under a catalog built-in's name replaces that built-in. The **interpreter-dispatched names** — `PRINT`, `PRINTF`, `SLEEP`, `FAIL`, `UNWRAP`, `STOP_THREAD`, `KILL_THREAD`, `PROGRESS` — cannot be replaced at all: registering an external under one of them is a **host-API error** at registration time (spec v0.13.0, `PRINTF` since v0.30.0, `STOP_THREAD`/`KILL_THREAD` since v0.39.0, `PROGRESS` since v0.45.0; previously `PRINT`/`SLEEP` were implementation-defined and a `FAIL`/`UNWRAP` registration was silently ignored).
 
 Since spec v0.12.0 a script cannot define an all-uppercase function name at all (see [Reserved Function Names](#reserved-function-names)), so a script function can never collide with a built-in in the first place; the order above still governs the residual case of host-registered externals with non-reserved names.
 
@@ -908,6 +908,8 @@ Functions running inside multi blocks enforce a purity model:
 - **Can create** and modify local variables freely (plain `x` without `::`)
 - **Can end** other threads of its block with `STOP_THREAD` and `KILL_THREAD` (spec v0.39.0) — it
   still cannot see or change their variables ([Stopping a Thread](#stopping-a-thread))
+- **Can say** how far it has come with `PROGRESS` (spec v0.45.0) — a value its block's monitor
+  reads, and no other worker can ([Thread Progress](#thread-progress))
 
 This guarantees no data races — threads never see each other's modifications.
 
@@ -967,6 +969,7 @@ genuine Result and keeps its `status`/`ok` fields unchanged, but replaces that c
     "key": "build",
     "functionName": "build_worker",
     "state": "running",
+    "progress": "module 42 of 60",
     "returnValue": {},
     "shell": {
         "active": true,
@@ -985,6 +988,8 @@ genuine Result and keeps its `status`/`ok` fields unchanged, but replaces that c
 - `state` repeats the enclosing Result's `status`; `returnValue` is that Result's ordinary
   semantic `value` at capture time. Thus `UNWRAP(result.build)` inside the monitor returns the
   thread-information object, while `result.build.value.returnValue` reaches the ordinary value.
+- `progress` (spec v0.45.0) is the value the worker last gave `PROGRESS`, and `{}` until it has
+  given one. See [Thread Progress](#thread-progress).
 - `shell` is `{}` until that worker calls `SHELL`. It is one observation slot, not a history:
   a later sequential `SHELL` replaces it, and the last call remains observable through the final
   monitor iteration.
@@ -998,6 +1003,71 @@ genuine Result and keeps its `status`/`ok` fields unchanged, but replaces that c
 - This is a projection, not a temporary mutation of the live collection. After `multi ... end`,
   the assigned result collection has the ordinary Result shape and ordinary worker value; no
   thread-information object leaks into the script result or host result data.
+
+### Thread Progress
+
+Added in spec v0.45.0. An entry of the result collection says that a worker is `"running"` until
+the worker ends, and a worker can change nothing another thread sees, so there was no saying how
+far it had come. `PROGRESS(value)` says it: the value is kept as the progress of the thread that
+calls it, in place of the one before, and the block's monitor reads it in the worker's
+[thread information](#monitor-clause).
+
+```
+function copy(files) do
+    loop i, file in files do
+        PROGRESS(i + "/" + LEN(files))
+        SLEEP(300)                       // the work on one file
+    end
+    return LEN(files)
+end
+
+multi result do
+    thread photos: copy(["a.jpg", "b.jpg", "c.jpg"])
+monitor 400
+    PRINT(result.photos.status, result.photos.value.progress)
+end
+// running 2/3
+// running 3/3
+// done 3/3
+```
+
+- **The value is whatever says it best** — a number, a text such as `"2/3"`, an object such as
+  `{"done": 2, "of": 3}`. The runtime does not look into it. `PROGRESS` keeps a copy, so a change
+  made to a variable afterwards is not progress until `PROGRESS` is called again. It takes exactly
+  one argument (`PROGRESS() requires a value argument` otherwise) and returns `{}`.
+- **A monitor reads a worker's progress** as `result.key.value.progress`: the value the worker
+  gave last, `{}` until it has given one, and still there once the worker has ended. Nothing else
+  in a script reads it. After `multi ... end` an entry holds the worker's return value as it
+  always has, and a worker cannot read another worker's progress any more than its variables.
+- **In a monitor body, `PROGRESS` is the progress of the thread that runs the block.** That
+  thread waits at the block while the watchdog watches for it, so the monitor can pass on what it
+  has counted — and when the thread is itself a worker of an outer block, that block's monitor
+  reads it:
+
+  ```
+  function batch() do
+      multi inner do
+          thread x: copy(["a.jpg", "b.jpg"])
+          thread y: copy(["c.jpg"])
+      monitor 200
+          ended = 0
+          loop key, entry in inner do
+              if entry.status != "running" then
+                  ended = ended + 1
+              end
+          end
+          PROGRESS(ended + " of " + LEN(inner) + " ended")    // the progress of the thread running batch
+      end
+      return LEN(inner)
+  end
+  ```
+
+- **Outside a `multi` block it is the main thread's progress**, and so it is in the monitor of a
+  block the main thread runs. No monitor reads the main thread's progress. A function that calls
+  `PROGRESS` therefore works the same called directly as run in a thread.
+- **A host may show it.** A host that lists a run's threads can show each thread's progress, the
+  main thread's included, so a script can say how far a run has come without printing it.
+- `PROGRESS` does not suspend, and a thread may call it as often as it likes.
 
 ### Stopping a Thread
 
@@ -2002,6 +2072,7 @@ images = UNWRAP(LIST_DIR("/data/in", "*.png, *.jpg; *.gif"))
 |---|---|
 | `STOP_THREAD(keys, [reason])` | Ends threads of the `multi` block — one key or an array of keys — each after its function's `onstop` block (spec v0.39.0). `reason` is the stop's message (spec v0.40.0). In a worker or a monitor only; returns `{}`. See [Stopping a Thread](#stopping-a-thread). |
 | `KILL_THREAD(keys, [reason])` | Ends threads of the `multi` block without their `onstop` blocks (spec v0.39.0). |
+| `PROGRESS(value)` | Says how far the calling thread has come (spec v0.45.0): `value`, any value, is kept as the thread's progress, which its block's monitor reads as `result.key.value.progress`. In a monitor body it is the progress of the thread that runs the block. Returns `{}`. See [Thread Progress](#thread-progress). |
 
 ### Shell
 
@@ -2695,6 +2766,7 @@ Common error conditions:
 | `STOP_THREAD`/`KILL_THREAD` outside a `multi` worker or monitor | STOP_THREAD() can only be used in a multi worker or monitor |
 | A `STOP_THREAD`/`KILL_THREAD` key that names no thread of the block | STOP_THREAD() no thread 'x' in this multi block |
 | `STOP_THREAD`/`KILL_THREAD` without a key, with an empty array, with a key that is not a string or an integer, or with more than 2 arguments | STOP_THREAD() requires a thread key or an array of keys / STOP_THREAD() requires at least one thread key / STOP_THREAD() keys must be strings or integers / STOP_THREAD() takes at most 2 arguments |
+| `PROGRESS` without a value, or with more than one | PROGRESS() requires a value argument |
 | A `return` value starting on a later line (at load) | The value of 'return' must start on the same line |
 | `break` or `continue` without a loop in the same function body (at load) | 'break' must be inside a loop |
 
@@ -2711,6 +2783,39 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.45.0 — a thread's progress: `PROGRESS`
+
+One new built-in and one new field of the monitor's thread information; no grammar change. A
+monitor could see that a worker was running, and the newest line of a `SHELL` command the worker
+had started, but nothing of how far the worker's own code had come: a worker cannot write a
+global, and its value arrives when it ends. A script that had to show it went outside the language
+— it printed, or wrote a file for the monitor to read.
+
+- **`PROGRESS(value)`** keeps `value`, any value, as the progress of the thread that calls it, in
+  place of the one before, and returns `{}`.
+- **The monitor's thread information has a `progress` field**, after `state`: the value the worker
+  gave last, `{}` until it has given one. The object is now
+  `{id, key, functionName, state, progress, returnValue, shell}`.
+- **In a monitor body, `PROGRESS` is the progress of the thread that runs the block**, so a
+  monitor can pass on what it counted to the block around its own.
+- **Outside a `multi` block it is the main thread's progress**, which no monitor reads and a host
+  may show.
+- The rules are in [Thread Progress](#thread-progress).
+
+What changes for existing scripts and hosts:
+
+- A monitor that prints, compares or loops over a whole thread-information object meets the new
+  field. One that reads the fields it wants by name is not affected.
+- `PROGRESS` is an interpreter-dispatched name: registering a host external under it is a host-API
+  error ([Name Resolution](#name-resolution)).
+- A host that lists a run's threads can show each thread's progress.
+
+Not changed: the result collection after `multi ... end`, and the purity of threads — a worker
+sees nothing of another worker, its progress included.
+
+The Java 25 and JavaScript runtimes implement this. The Rust runtime follows, and the frozen
+Java 7/8 runtime does not.
 
 ### v0.44.0 — file encodings: the list is closed
 

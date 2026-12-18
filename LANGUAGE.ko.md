@@ -1,4 +1,4 @@
-# ProperTee 언어 명세 v0.44.0
+# ProperTee 언어 명세 v0.45.0
 
 ## 개요
 
@@ -589,7 +589,7 @@ end
 2. 스크립트가 정의한 `NAME` 함수.
 3. 빌트인 함수와 호스트가 등록한 외부 함수.
 
-따라서 스크립트가 정의한 함수는 같은 이름의 빌트인·외부 함수를 **가립니다** — 그리고 새 빌트인을 추가하는 스펙 릴리스가 기존 스크립트의 호출 해석을 바꾸는 일이 없어집니다. 3단계 안에서 카탈로그 빌트인 이름으로 등록한 외부 함수는 해당 빌트인을 대체합니다. **인터프리터 디스패치 이름** — `PRINT`, `PRINTF`, `SLEEP`, `FAIL`, `UNWRAP`, `STOP_THREAD`, `KILL_THREAD` — 은 아예 대체할 수 없습니다: 이 이름으로 외부 함수를 등록하는 것 자체가 등록 시점의 **호스트 API 에러**입니다(스펙 v0.13.0, `PRINTF`는 v0.30.0부터, `STOP_THREAD`/`KILL_THREAD`는 v0.39.0부터; 이전에는 `PRINT`/`SLEEP`은 구현 정의, `FAIL`/`UNWRAP` 등록은 조용히 무시).
+따라서 스크립트가 정의한 함수는 같은 이름의 빌트인·외부 함수를 **가립니다** — 그리고 새 빌트인을 추가하는 스펙 릴리스가 기존 스크립트의 호출 해석을 바꾸는 일이 없어집니다. 3단계 안에서 카탈로그 빌트인 이름으로 등록한 외부 함수는 해당 빌트인을 대체합니다. **인터프리터 디스패치 이름** — `PRINT`, `PRINTF`, `SLEEP`, `FAIL`, `UNWRAP`, `STOP_THREAD`, `KILL_THREAD`, `PROGRESS` — 은 아예 대체할 수 없습니다: 이 이름으로 외부 함수를 등록하는 것 자체가 등록 시점의 **호스트 API 에러**입니다(스펙 v0.13.0, `PRINTF`는 v0.30.0부터, `STOP_THREAD`/`KILL_THREAD`는 v0.39.0부터, `PROGRESS`는 v0.45.0부터; 이전에는 `PRINT`/`SLEEP`은 구현 정의, `FAIL`/`UNWRAP` 등록은 조용히 무시).
 
 스펙 v0.12.0부터 스크립트는 애초에 전부-대문자 함수 이름을 정의할 수 없으므로([예약된 함수 이름](#예약된-함수-이름) 참고), 스크립트 함수와 빌트인의 충돌 자체가 성립하지 않습니다; 위 순서는 예약되지 않은 이름으로 등록된 호스트 외부 함수라는 잔여 케이스에 여전히 적용됩니다.
 
@@ -899,6 +899,8 @@ multi 블록 내에서 실행되는 함수는 순수성 모델을 적용합니�
 - **생성 및 수정 가능**: 지역 변수 자유롭게 (`::`없는 일반 `x`)
 - **끝낼 수 있음**: `STOP_THREAD`와 `KILL_THREAD`로 같은 블록의 다른 스레드 (스펙 v0.39.0) — 그 변수는
   여전히 볼 수도 바꿀 수도 없습니다 ([스레드 멈추기](#스레드-멈추기))
+- **알릴 수 있음**: `PROGRESS`로 어디까지 했는지 (스펙 v0.45.0) — 그 블록의 monitor가 읽는 값이며,
+  다른 워커는 읽을 수 없습니다 ([스레드 진행 상황](#스레드-진행-상황))
 
 이를 통해 데이터 경합 없음이 보장됩니다 — 스레드는 서로의 변경을 볼 수 없습니다.
 
@@ -958,6 +960,7 @@ end
     "key": "build",
     "functionName": "build_worker",
     "state": "running",
+    "progress": "모듈 60개 중 42번째",
     "returnValue": {},
     "shell": {
         "active": true,
@@ -976,6 +979,8 @@ end
 - `state`는 바깥 Result의 `status`를 반복하고, `returnValue`는 캡쳐 시점의 보통 의미론적
   `value`입니다. 따라서 monitor 안의 `UNWRAP(result.build)`는 스레드 정보 객체를 반환하며,
   보통 값은 `result.build.value.returnValue`로 접근합니다.
+- `progress`(스펙 v0.45.0)는 워커가 `PROGRESS`에 마지막으로 준 값이고, 한 번도 주지 않았으면
+  `{}`입니다. [스레드 진행 상황](#스레드-진행-상황)을 보세요.
 - `shell`은 해당 워커가 `SHELL`을 호출하기 전에는 `{}`입니다. 이 값은 호출 이력이 아니라
   관찰 슬롯 하나입니다. 뒤의 순차 `SHELL` 호출이 앞의 값을 대체하며, 마지막 호출은 최종
   monitor iteration에서도 관찰할 수 있습니다.
@@ -989,6 +994,69 @@ end
 - 이는 live 컬렉션의 임시 변경이 아니라 투영(projection)입니다. `multi ... end` 뒤에 할당되는
   결과 컬렉션은 보통 Result 형태와 보통 워커 값을 가지며, 스레드 정보 객체는 스크립트 결과나
   호스트 결과 데이터로 새어 나오지 않습니다.
+
+### 스레드 진행 상황
+
+스펙 v0.45.0에서 추가. 결과 컬렉션의 항목은 워커가 끝날 때까지 `"running"`이라고만 말하고, 워커는
+다른 스레드가 보는 것을 아무것도 바꿀 수 없어서, 워커가 어디까지 했는지 알릴 방법이 없었습니다.
+`PROGRESS(value)`가 그것을 알립니다: 값은 호출한 스레드의 진행 상황으로, 앞의 값을 대신해 보관되고,
+블록의 monitor가 워커의 [스레드 정보](#monitor-절)에서 읽습니다.
+
+```
+function copy(files) do
+    loop i, file in files do
+        PROGRESS(i + "/" + LEN(files))
+        SLEEP(300)                       // 파일 하나에 드는 일
+    end
+    return LEN(files)
+end
+
+multi result do
+    thread photos: copy(["a.jpg", "b.jpg", "c.jpg"])
+monitor 400
+    PRINT(result.photos.status, result.photos.value.progress)
+end
+// running 2/3
+// running 3/3
+// done 3/3
+```
+
+- **값은 진행 상황을 가장 잘 말해 주는 것이면 됩니다** — 수, `"2/3"` 같은 문자열,
+  `{"done": 2, "of": 3}` 같은 객체. 런타임은 값을 들여다보지 않습니다. `PROGRESS`는 사본을
+  보관하므로, 그 뒤에 변수를 바꾼 것은 `PROGRESS`를 다시 부를 때까지 진행 상황이 아닙니다. 인자는
+  정확히 하나이고(아니면 `PROGRESS() requires a value argument`) `{}`를 반환합니다.
+- **monitor는 워커의 진행 상황을** `result.key.value.progress`로 읽습니다: 워커가 마지막으로 준
+  값이고, 한 번도 주지 않았으면 `{}`이며, 워커가 끝난 뒤에도 남아 있습니다. 스크립트의 다른 곳에서는
+  읽을 수 없습니다. `multi ... end` 뒤의 항목은 언제나처럼 워커의 반환값을 담고, 워커는 다른 워커의
+  변수를 볼 수 없듯이 진행 상황도 볼 수 없습니다.
+- **monitor 본문에서 `PROGRESS`는 그 블록을 실행하는 스레드의 진행 상황입니다.** 그 스레드는
+  블록에서 기다리고 감시 쓰레드가 대신 지켜보는 것이므로, monitor는 자기가 센 것을 넘겨줄 수
+  있습니다 — 그 스레드가 바깥 블록의 워커라면 바깥 블록의 monitor가 그것을 읽습니다:
+
+  ```
+  function batch() do
+      multi inner do
+          thread x: copy(["a.jpg", "b.jpg"])
+          thread y: copy(["c.jpg"])
+      monitor 200
+          ended = 0
+          loop key, entry in inner do
+              if entry.status != "running" then
+                  ended = ended + 1
+              end
+          end
+          PROGRESS(ended + " of " + LEN(inner) + " ended")    // batch를 실행하는 스레드의 진행 상황
+      end
+      return LEN(inner)
+  end
+  ```
+
+- **`multi` 블록 밖에서는 메인 스레드의 진행 상황입니다.** 메인 스레드가 실행하는 블록의
+  monitor에서도 그렇습니다. 메인 스레드의 진행 상황을 읽는 monitor는 없습니다. 따라서 `PROGRESS`를
+  부르는 함수는 직접 호출하든 스레드로 실행하든 똑같이 동작합니다.
+- **호스트가 보여 줄 수 있습니다.** 실행의 스레드를 나열하는 호스트는 메인 스레드를 포함해 스레드마다
+  진행 상황을 보여 줄 수 있으므로, 스크립트는 출력하지 않고도 실행이 어디까지 왔는지 알릴 수 있습니다.
+- `PROGRESS`는 중단되지 않으며, 스레드는 원하는 만큼 자주 불러도 됩니다.
 
 ### 스레드 멈추기
 
@@ -1965,6 +2033,7 @@ images = UNWRAP(LIST_DIR("/data/in", "*.png, *.jpg; *.gif"))
 |---|---|
 | `STOP_THREAD(keys, [reason])` | `multi` 블록의 스레드 — 키 하나나 키 배열 — 를 끝내며, 각각 그 함수의 `onstop` 블록을 거칩니다 (스펙 v0.39.0). `reason`은 멈춤의 메시지입니다 (스펙 v0.40.0). 워커나 monitor에서만; `{}`를 반환합니다. [스레드 멈추기](#스레드-멈추기)를 보세요. |
 | `KILL_THREAD(keys, [reason])` | `multi` 블록의 스레드를 `onstop` 블록 없이 끝냅니다 (스펙 v0.39.0). |
+| `PROGRESS(value)` | 호출한 스레드가 어디까지 했는지 알립니다 (스펙 v0.45.0): `value`는 어떤 값이든 되고, 그 스레드의 진행 상황으로 보관되어 블록의 monitor가 `result.key.value.progress`로 읽습니다. monitor 본문에서는 그 블록을 실행하는 스레드의 진행 상황입니다. `{}`를 반환합니다. [스레드 진행 상황](#스레드-진행-상황)을 보세요. |
 
 ### 셸
 
@@ -2643,6 +2712,7 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 | `multi` 워커나 monitor 밖의 `STOP_THREAD`/`KILL_THREAD` | STOP_THREAD() can only be used in a multi worker or monitor |
 | 블록의 어떤 스레드도 가리키지 않는 `STOP_THREAD`/`KILL_THREAD` 키 | STOP_THREAD() no thread 'x' in this multi block |
 | 키가 없거나, 빈 배열이거나, 문자열도 정수도 아닌 키를 받거나, 인자가 셋 이상인 `STOP_THREAD`/`KILL_THREAD` | STOP_THREAD() requires a thread key or an array of keys / STOP_THREAD() requires at least one thread key / STOP_THREAD() keys must be strings or integers / STOP_THREAD() takes at most 2 arguments |
+| 값이 없거나 둘 이상인 `PROGRESS` | PROGRESS() requires a value argument |
 | 다음 줄에서 시작하는 `return` 값 (로드 시점) | The value of 'return' must start on the same line |
 | 같은 함수 본문에 루프가 없는 `break`나 `continue` (로드 시점) | 'break' must be inside a loop |
 
@@ -2651,6 +2721,39 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 루프 반복 상한은 언어의 일부입니다(기본 1000, 호스트 설정 가능, `infinite`로 해제 — [무한 루프](#무한-루프) 참고). 그 밖의 자원 한계 — 재귀 깊이, 메모리 — 는 **호스트/런타임 재량**입니다: 소진하면 런이 실패하지만 정확한 에러 표면은 구현 정의입니다. 스크립트는 특정 재귀 깊이에 의존하면 안 됩니다. `FILE_LINES`의 통째 사용 상한(64 MB)과 줄 길이 상한(16 MB)도 마찬가지로 호스트가 설정할 수 있는 기본값입니다([파일을 한 줄씩 처리하기](#파일을-한-줄씩-처리하기)). JSON 글은 모든 런타임에서 고정된 1000단계 깊이까지 읽습니다([JSON 글](#json-글)).
 
 ## 변경 이력
+
+### v0.45.0 — 스레드의 진행 상황: `PROGRESS`
+
+새 내장 함수 하나와 monitor의 스레드 정보에 새 필드 하나; 문법 변경 없음. monitor는 워커가 실행
+중이라는 것과 워커가 시작한 `SHELL` 명령의 최신 출력 한 줄은 볼 수 있었지만, 워커 자신의 코드가
+어디까지 왔는지는 전혀 볼 수 없었습니다: 워커는 전역 변수를 쓸 수 없고, 그 값은 끝날 때에야
+도착합니다. 진행 상황을 보여 주어야 하는 스크립트는 언어 밖으로 나가야 했습니다 — 출력하거나,
+monitor가 읽을 파일을 썼습니다.
+
+- **`PROGRESS(value)`**는 `value` — 어떤 값이든 — 를 호출한 스레드의 진행 상황으로, 앞의 값을
+  대신해 보관하고 `{}`를 반환합니다.
+- **monitor의 스레드 정보에 `progress` 필드가 생깁니다**, `state` 다음에: 워커가 마지막으로 준
+  값이고, 한 번도 주지 않았으면 `{}`입니다. 객체는 이제
+  `{id, key, functionName, state, progress, returnValue, shell}`입니다.
+- **monitor 본문에서 `PROGRESS`는 그 블록을 실행하는 스레드의 진행 상황**이므로, monitor는 자기가
+  센 것을 자기 블록을 둘러싼 블록에 넘겨줄 수 있습니다.
+- **`multi` 블록 밖에서는 메인 스레드의 진행 상황**이며, 읽는 monitor는 없고 호스트가 보여 줄 수
+  있습니다.
+- 규칙은 [스레드 진행 상황](#스레드-진행-상황)에 있습니다.
+
+기존 스크립트와 호스트에서 바뀌는 것:
+
+- 스레드 정보 객체를 통째로 출력하거나 비교하거나 순회하는 monitor는 새 필드를 만납니다. 필요한
+  필드를 이름으로 읽는 monitor는 영향이 없습니다.
+- `PROGRESS`는 인터프리터 디스패치 이름입니다: 이 이름으로 호스트 외부 함수를 등록하면 호스트 API
+  에러입니다([이름 해석](#이름-해석)).
+- 실행의 스레드를 나열하는 호스트는 스레드마다 진행 상황을 보여 줄 수 있습니다.
+
+바뀌지 않은 것: `multi ... end` 뒤의 결과 컬렉션, 그리고 스레드의 순수성 — 워커는 다른 워커의
+어떤 것도 보지 못하며, 진행 상황도 마찬가지입니다.
+
+Java 25 런타임과 JavaScript 런타임이 이를 구현합니다. Rust 런타임이 뒤따르며, 동결된 Java 7/8
+런타임은 구현하지 않습니다.
 
 ### v0.44.0 — 파일 인코딩: 목록은 닫혀 있습니다
 

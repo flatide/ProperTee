@@ -4,6 +4,12 @@ Open design questions for the ProperTee language. This file is the **index**; th
 
 Snapshot: **2026-07-05**, spec v0.12.0. Update this file when issues close or new ones are filed.
 
+## Landed — spec v0.45.0: a thread's progress, `PROGRESS` (2026-12-18)
+
+| Item | Resolution |
+|---|---|
+| A monitor could see that a worker was running and the newest line of its `SHELL` command, but not how far the worker's own code had come: a worker cannot write a global, and its value arrives when it ends. A script went outside the language for it — it printed, or wrote a file the monitor read (no issue — asked by the user: is external I/O the only way to learn a thread's progress?) | `PROGRESS(value)` keeps any value as the calling thread's progress, in place of the one before, and returns `{}`. The monitor's thread information has a `progress` field after `state` (`{}` until the worker gives one; still there after the worker has ended). **Why a one-way value and not a shared variable:** purity stays whole — a worker still sees nothing of another worker, and only the monitor's capture and the host read it, so nothing a worker computes can depend on it. **Why the monitor's `PROGRESS` is the progress of the thread that runs the block:** the watchdog watches for that thread, which waits at the block, so a monitor that counts ended workers can pass the count on — to the outer block's monitor when the thread is a worker, to the host when it is the main thread. **Why it is allowed outside `multi`:** a function that reports progress would otherwise fail when called directly; there it is the main thread's progress, which a host may show. **Why any value:** the runtime does not interpret it, so the script says progress the way its readers want it (`37`, `"2/3"`, `{"done": 2, "of": 3}`). Mildly breaking only for a monitor that prints, compares or loops over a whole thread-information object |
+
 ## Landed — spec v0.44.0: the file encodings are a closed list (2026-12-18)
 
 | Item | Resolution |
