@@ -1,4 +1,4 @@
-# ProperTee Language Specification v0.45.0
+# ProperTee Language Specification v0.46.0
 
 ## Overview
 
@@ -1834,8 +1834,8 @@ represent`). A script cannot make one now.
 | `WRITE_JSON_FILE(path, value)` | Serialize `value` as JSON — the same output as `JSON_FORMAT` — and write it to the file with a trailing newline, overwriting (spec v0.18.0). Returns Result: `ok` with `{}`. The counterpart of `READ_JSON_FILE`: the round-trip is lossless, first-class `null` included. |
 | `APPEND_FILE(path, content, [encoding])` | Append string to file, as UTF-8 or in the `encoding` named (spec v0.43.0). Returns Result. |
 | `MKDIR(path)` | Create directory (including parents). Returns Result. |
-| `LIST_DIR(path, [pattern])` | List directory entries. Returns Result with array of `{name, type, size}` objects, sorted by name. `type` is `"dir"`, `"file"` or `"link"`; `pattern` keeps only the entries whose names match it, like `"*.csv"` (spec v0.27.0), or one of several, like `"*.png, *.jpg"` (spec v0.42.0). See [Listing a directory](#listing-a-directory). |
-| `LIST_DIR_NAMES(path, [pattern])` | Each entry's name and its own type, as an array of `{name, type}` objects sorted by name (spec v0.28.0; the names alone in v0.27.0). Returns Result. Links are not followed — every link is `"link"` — so it is much faster than `LIST_DIR` on a large directory or one full of links. See [Listing a directory](#listing-a-directory). |
+| `LIST_DIR(path, [pattern], [options])` | List directory entries. Returns Result with array of `{name, type, size}` objects, sorted by name. `type` is `"dir"`, `"file"` or `"link"`; `pattern` keeps only the entries whose names match it, like `"*.csv"` (spec v0.27.0), or one of several, like `"*.png, *.jpg"` (spec v0.42.0). `options` picks the types to list and whether hidden entries are listed, like `{"type": "file", "hidden": true}`; without it hidden entries are left out (spec v0.46.0). See [Listing a directory](#listing-a-directory). |
+| `LIST_DIR_NAMES(path, [pattern], [options])` | Each entry's name and its own type, as an array of `{name, type}` objects sorted by name (spec v0.28.0; the names alone in v0.27.0). Returns Result. Links are not followed — every link is `"link"` — so it is much faster than `LIST_DIR` on a large directory or one full of links. See [Listing a directory](#listing-a-directory). |
 | `DELETE_FILE(path)` | Delete a single file. Directories are rejected. Returns Result. |
 
 ```
@@ -1861,6 +1861,11 @@ end
 // Only the CSV files, without following links
 loop entry in UNWRAP(LIST_DIR_NAMES("/data/reports", "*.csv")) do
     PRINT(entry.name, entry.type)
+end
+
+// Only the directories
+loop entry in UNWRAP(LIST_DIR("/data/reports", {"type": "dir"})) do
+    PRINT(entry.name)
 end
 ```
 
@@ -1992,8 +1997,9 @@ Other rules:
 
 #### Listing a directory
 
-`LIST_DIR(path)` lists every entry of the directory except `.` and `..` — names that start with a
-dot included — sorted by name, each as `{name, type, size}`:
+`LIST_DIR(path)` lists the entries of the directory sorted by name, each as `{name, type, size}`.
+Hidden entries — those whose names start with a dot — are left out unless the
+[options](#listing-options) ask for them (spec v0.46.0), and `.` and `..` are never listed.
 
 - `type` is `"dir"` for a directory and `"file"` for anything else.
 - A symbolic link is followed: a link to a file is listed as `"file"` with the size of the file it
@@ -2024,7 +2030,7 @@ entries that match.
 
 | Pattern | Matches |
 |---|---|
-| `*` | any run of characters, including none and a leading `.` |
+| `*` | any run of characters, including none and a leading `.` (a name that starts with one is listed only with `"hidden": true`) |
 | `?` | exactly one character |
 | `[abc]`, `[a-z]` | one character of the set or range |
 | `[!abc]` | one character not in the set |
@@ -2056,6 +2062,37 @@ images = UNWRAP(LIST_DIR("/data/in", "*.png, *.jpg; *.gif"))
   `a,b.csv`.
 - One of them left empty — `"*.png,"`, `"a;;b"` — is an error Result, as an empty `pattern` is.
   One that is not well formed is an error Result that names it.
+
+##### Listing options
+
+Both take `options`, an object that says which of those entries to list (spec v0.46.0):
+
+| Option | Value | Without it |
+|---|---|---|
+| `type` | the types to list: `"file"`, `"dir"` or `"link"`, or several separated by commas, like `"dir, file"` | every type |
+| `hidden` | `true` to list hidden entries too | `false`: they are left out |
+
+```
+photos  = UNWRAP(LIST_DIR(".", "*.png", {"type": "file"}))
+folders = UNWRAP(LIST_DIR(".", {"type": "dir"}))
+both    = UNWRAP(LIST_DIR(".", "*", {"type": "dir, file", "hidden": true}))
+```
+
+- `options` is always the last argument, so it needs no `pattern` before it. An empty object asks
+  for nothing: it is the same as no options.
+- `type` is the entry's `type` as the listing gives it. `LIST_DIR` follows a link, so there
+  `"file"` keeps a link to a file. To `LIST_DIR_NAMES` every link is a `"link"`, so there `"file"`
+  leaves out links to files, and `"file, link"` keeps them — with the links to directories.
+- Spaces around a type are ignored.
+- An entry is hidden when its name starts with a dot, whether it is a file, a directory or a link,
+  and on every file system: the hidden attribute of Windows is not looked at.
+- The pattern does not bring a hidden entry back: `LIST_DIR(".", ".env*")` gives an empty array, and
+  `LIST_DIR(".", ".env*", {"hidden": true})` the entries it matches.
+- A type or an option there is none of is an error Result, such as
+  `LIST_DIR() unsupported type 'folder' (use file, dir or link)` or
+  `LIST_DIR() unsupported option 'hiden' (use type or hidden)`. Options that are not an object, a
+  `type` that is not a string and a `hidden` that is not a boolean are runtime errors, as a
+  `pattern` that is not a string is.
 
 ### Timing
 
@@ -2783,6 +2820,26 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.46.0 — `LIST_DIR`: options for types and hidden entries
+
+No grammar change. `LIST_DIR` and `LIST_DIR_NAMES` listed everything, so a script that wanted only
+the folders of a directory, or only its files, tested every entry's `type` in a loop, and one that
+did not want `.git` or `.DS_Store` tested every name.
+
+- **Breaking: hidden entries are left out.** An entry whose name starts with a dot is listed only
+  with `{"hidden": true}`. Until now it was always listed.
+- **Both functions take `options`, an object, as their last argument**:
+  `LIST_DIR(".", "*.png", {"type": "file"})`. `type` is `"file"`, `"dir"` or `"link"`, or several
+  separated by commas (`"dir, file"`); `hidden` is a boolean.
+- It needs no `pattern` before it: `LIST_DIR(path, {"type": "dir"})`.
+
+See [Listing options](#listing-options). What to look for in existing scripts: a listing that is
+meant to include names that start with a dot, a pattern that begins with one (`".env*"`) included,
+needs `{"hidden": true}` — nothing fails without it, the entries are just not there. An extra third
+argument, which was ignored, is now read as the options. The Java 25 runtime implements this. The
+JavaScript runtime has no file system, and its playground stays at v0.45.0. The Rust runtime
+follows, and the frozen Java 7/8 runtime does not implement it.
 
 ### v0.45.0 — a thread's progress: `PROGRESS`
 

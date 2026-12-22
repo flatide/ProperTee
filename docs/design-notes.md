@@ -4,6 +4,12 @@ Open design questions for the ProperTee language. This file is the **index**; th
 
 Snapshot: **2026-07-05**, spec v0.12.0. Update this file when issues close or new ones are filed.
 
+## Landed — spec v0.46.0: `LIST_DIR` options for types and hidden entries (2026-12-22)
+
+| Item | Resolution |
+|---|---|
+| `LIST_DIR` / `LIST_DIR_NAMES` listed everything, so a script that wanted only folders, only files, or no hidden entries filtered in a loop (no issue — requested by the user, who proposed a third argument) | Both take an object as their last argument: `LIST_DIR(".", "*.png", {"type": "file", "hidden": true})`. **Why an object** (chosen by the user over a string of words and over two plain arguments): each value says what it is, as in `HTTP_GET`'s options, and another option can be added. **Why the types are `"file"`, `"dir"` and `"link"`:** they are the words the listing itself gives in `type`, so what is asked for is what comes back; several are separated by commas, as patterns are. It follows that `LIST_DIR_NAMES`, to which every link is a `"link"`, leaves out links to files when asked for `"file"`. **Breaking: hidden entries are left out by default** (chosen by the user over keeping them): most scripts do not want `.git` or `.DS_Store`, and `ls` does the same. **Why a pattern that begins with a dot does not bring them back:** one rule, whatever the pattern — a shell's exception would need rules for `[.]x`, `{.a,b}` and several patterns in one. Hidden means a leading dot everywhere, so a listing does not depend on the platform. An unknown type or option is an error Result, not ignored, because a misspelt `hidden` would silently list the wrong entries |
+
 ## Landed — spec v0.45.0: a thread's progress, `PROGRESS` (2026-12-18)
 
 | Item | Resolution |
