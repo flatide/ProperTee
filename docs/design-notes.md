@@ -4,6 +4,12 @@ Open design questions for the ProperTee language. This file is the **index**; th
 
 Snapshot: **2026-07-05**, spec v0.12.0. Update this file when issues close or new ones are filed.
 
+## Landed — spec v0.47.0: a module can import other modules (2026-12-24)
+
+| Item | Resolution |
+|---|---|
+| An imported source could not contain imports (depth exactly one since v0.23.0), so a module could not build on another one (no issue — requested by the user) | A module imports as the entry does, to any depth. The limit had no reason on record; v0.23.0 was the first version. **One instance per module/version in a run, whoever imports it** (chosen by the user over one instance per importer): `config::init(...)` in the entry is seen by every module that imports `config`, and it is what "each resolved module/version has isolated globals" already said. **Circular imports are refused before the run, with the way round in the message** (chosen by the user over allowing them): that keeps "a module's imports are loaded before it" true, and the reader is told which files to look at. What follows from the existing rules: an alias is the source's own (a module sees neither the entry's aliases nor its importer's, and passes none on), a duplicate is one within a source, different versions are different modules, and everything is validated before the first statement. An import without a version is resolved once per run, so that a version published while a run loads cannot split it. |
+
 ## Landed — spec v0.46.0: `LIST_DIR` options for types and hidden entries (2026-12-22)
 
 | Item | Resolution |

@@ -1,4 +1,4 @@
-# ProperTee 언어 명세 v0.46.0
+# ProperTee 언어 명세 v0.47.0
 
 ## 개요
 
@@ -618,6 +618,9 @@ file::init("/data")
 text = file::read("input.txt")
 ```
 
+실행되는 스크립트가 **Entry**이고, 그것이 import하는 소스가 **module**입니다. Module도 다른 module을
+import할 수 있습니다 (스펙 v0.47.0, [Module의 import](#module의-import)).
+
 ### 문법과 로드 규칙
 
 - 문법은 `import ID ('.' ID)* ('.' N)? as alias`입니다. 각 segment는 따옴표 없는
@@ -626,17 +629,16 @@ text = file::read("input.txt")
   `.1`은 유효하지만 `.0`, `.01`은 유효하지 않습니다.
 - import는 소스 맨 앞, 모든 statement보다 앞에만 올 수 있습니다. `import`와 `as`는
   예약어입니다.
-- import된 소스에는 import가 있을 수 없습니다. Import depth는 정확히 1입니다.
-- `library` 선언은 없습니다. Import가 없는 모든 소스는 직접 실행할 수도, import할 수도
-  있습니다.
-- Entry의 첫 statement를 실행하기 전에 모든 import를 resolve·parse·validate합니다. resolver나
-  module 부재, 잘못된 module, alias 중복, 동일 resolved module/version 중복은 출력·부수효과
-  전에 전체 run을 거부합니다.
+- `library` 선언은 없습니다. 모든 소스는 직접 실행할 수도, import할 수도 있습니다.
+- Entry의 첫 statement를 실행하기 전에 module의 import까지 포함한 모든 import를
+  resolve·parse·validate합니다. resolver나 module 부재, 잘못된 module, 한 소스 안의 alias 중복이나
+  동일 resolved module/version 중복, 순환 import는 출력·부수효과 전에 전체 run을 거부합니다.
 
 호스트 resolver는 `(moduleId, requestedVersion)`을 변경 불가능한 소스, 안정적인 source id,
 resolved version으로 바꿉니다. 버전 생략은 호스트의 active/latest 선택이고, `.N`은 정확한
 버전을 요구합니다. Reference CLI는 `util.file`을 `util/file.N.tee`에 매핑하여 가장 큰
-숫자 `N`을 고르고 version 파일이 하나도 없을 때만 `util/file.tee`로 fallback합니다.
+숫자 `N`을 고르고 version 파일이 하나도 없을 때만 `util/file.tee`로 fallback합니다. 찾는 곳은
+Entry가 있는 폴더의 아래이며, `--module-root`를 주면 그 폴더의 아래입니다.
 TeeBox는 module id를 그대로 `scriptId`로 사용하고, 생략 시 active version을 사용하며,
 script version은 숫자만 허용합니다.
 
@@ -649,10 +651,11 @@ statement를 실행하지 않고 source root 바로 아래의 함수 정의만 �
 top-level 자체 테스트 코드를 두어도 import 시에는 실행되지 않습니다. 초기화가 필요하면
 `file::init(...)` 같은 일반 함수를 명시적으로 호출합니다.
 
-경계를 넘어 보이는 것은 `alias::function(...)`뿐입니다. Entry는 외부 전역을 읽거나 쓸 수
-없고, import된 코드는 Entry 함수나 Entry의 import alias를 호출할 수 없습니다. 각 resolved
-module/version은 처음에 비어 있는 독립 전역을 가지며, 모듈 내부의 qualifier 없는 helper 호출은
-같은 모듈에서 해석합니다. 함수 인자와 반환값은 모듈 경계에서 deep copy합니다.
+경계를 넘어 보이는 것은 `alias::function(...)`뿐입니다. Module의 전역은 Entry도 다른 module도
+읽거나 쓸 수 없고, module은 Entry의 함수를 호출할 수 없습니다. Alias는 import를 쓴 소스의 것이므로
+각 소스는 자기 alias로만 호출합니다. 각 resolved module/version은 처음에 비어 있는 독립 전역을
+가지며, 모듈 내부의 qualifier 없는 helper 호출은 같은 모듈에서 해석합니다. 함수 인자와 반환값은
+모듈 경계에서 deep copy합니다.
 
 `multi` 진입 시 Entry 전역과 로드된 모든 module 전역을 함께 snapshot합니다. Worker가 import
 함수를 호출하면 해당 module snapshot을 읽으며 module 전역을 쓸 수 없습니다. Entry 함수의
@@ -660,6 +663,48 @@ module/version은 처음에 비어 있는 독립 전역을 가지며, 모듈 내
 계속 디버깅에서 제외됩니다. 디버그 가능 호스트는 stop·error·call site를 source id와 line,
 column으로 식별하므로 worker에서 실행되는 함수를 포함한 import 함수의 라인을 Entry와 혼동하지
 않고 조사할 수 있습니다.
+
+### Module의 import
+
+Module도 Entry처럼 자기 소스 맨 앞에서 import합니다 (스펙 v0.47.0):
+
+```
+// report.tee
+import util.file as file
+import util.config as config
+
+function save(text) do
+    file::write(config::output_dir() + "/report.txt", text)
+end
+```
+
+```
+// Entry
+import report as report
+import util.config as config
+
+config::init("/data")
+report::save("done")     // report에서도 "/data"가 보입니다
+```
+
+- **Alias는 그 소스의 것입니다.** 위의 `file`은 `report.tee` 안에만 있습니다. Entry가
+  `file::write(...)`를 부르려면 `util.file`을 직접 import해야 하며, 이름은 다르게 붙여도 됩니다.
+  자기가 import하지 않은 alias로 부르면 `Unknown module alias 'file'` 에러입니다.
+- **Module id는 한 run의 모든 소스에서 같은 module을 뜻합니다.** import하는 module이 있는 폴더를 기준으로
+  찾지 않습니다. 두 파일이 나란히 있어도 module `util.report`는 `import util.config as config`라고 씁니다.
+  `util/report.tee`를 직접 실행하려면 reference CLI에 `util`이 들어 있는 폴더를 `--module-root`로 줍니다.
+- **각 module/version은 한 run에 하나뿐**이며, 누가 import하든 같습니다. Entry의 `config`와
+  `report.tee`의 `config`는 전역까지 같은 module입니다. 한 곳에서 `config::init(...)`으로 정한 값을 다른
+  모든 곳에서 봅니다. Module을 저절로 초기화하는 것은 없으므로 `init`은 보통 Entry에서 부릅니다.
+- **버전이 다르면 다른 module**이며 전역도 따로 가집니다. `util.config.1`과 `util.config.2`를 한 run에서
+  서로 다른 소스가 쓸 수도, 한 소스가 두 alias로 쓸 수도 있습니다.
+- **버전을 생략한 import는 한 run 안에서 늘 같은 버전입니다.** 호스트에 `util.config`를 한 번만 묻고,
+  그렇게 쓴 모든 소스가 그 답을 받습니다.
+- **Module은 서로 순환해서 import할 수 없습니다.** 직접이든 다른 module을 거치든 첫 statement 전에 run을
+  거부하고, 에러에 순환 경로를 보여 줍니다: `Circular import: report -> util.config -> report`. 양쪽에
+  모두 필요한 것은 둘이 함께 import하는 다른 module로 옮깁니다.
+- **Module의 import에서 난 에러는 그 module의 위치로 표시합니다**: `Runtime Error at <source id> line
+  1:1: Module 'util.file' was not found`.
 
 ## 변수 스코프
 
@@ -2752,6 +2797,29 @@ Runtime Error at line 5:3: Variable 'x' is not defined
 루프 반복 상한은 언어의 일부입니다(기본 1000, 호스트 설정 가능, `infinite`로 해제 — [무한 루프](#무한-루프) 참고). 그 밖의 자원 한계 — 재귀 깊이, 메모리 — 는 **호스트/런타임 재량**입니다: 소진하면 런이 실패하지만 정확한 에러 표면은 구현 정의입니다. 스크립트는 특정 재귀 깊이에 의존하면 안 됩니다. `FILE_LINES`의 통째 사용 상한(64 MB)과 줄 길이 상한(16 MB)도 마찬가지로 호스트가 설정할 수 있는 기본값입니다([파일을 한 줄씩 처리하기](#파일을-한-줄씩-처리하기)). JSON 글은 모든 런타임에서 고정된 1000단계 깊이까지 읽습니다([JSON 글](#json-글)).
 
 ## 변경 이력
+
+### v0.47.0 — module도 다른 module을 import할 수 있습니다
+
+문법 변경은 없습니다. import된 소스에는 import가 있을 수 없어서, 다른 module이 필요한 module은 그 함수를
+복사하거나 Entry가 둘을 모두 불러 값을 옮겨 주어야 했습니다.
+
+- **import된 소스도 자기 import를 가질 수 있으며** 깊이에 제한이 없습니다.
+  [Module의 import](#module의-import)를 보십시오.
+- **각 module/version은 한 run에 하나뿐**이며, 누가 import하든 같으므로 전역을 함께 씁니다. 버전을 생략한
+  import는 한 run 안에서 늘 같은 버전입니다.
+- **Alias는 import를 쓴 소스에서만 보입니다.**
+- **순환 import는 첫 statement 전에 거부합니다**: `Circular import: report -> util.config -> report`.
+
+기존 스크립트와 호스트에서 달라지는 점:
+
+- 이전에 실행되던 스크립트는 모두 그대로 실행됩니다. `Imported module '...' cannot contain import
+  statements`로 거부되던 run이 이제 시작됩니다.
+- Module이 자기가 import하지 않은 alias를 부르면 Entry와 같이 `Unknown module alias '...'`입니다. 전에는
+  `Imported modules cannot call entry import aliases`였습니다.
+- 호스트의 module resolver는 module의 import에 대해서도 호출되며, module id와 요청 버전마다 한 번입니다.
+
+Java 25 런타임과 JavaScript 런타임이 이를 구현합니다. Rust 런타임은 뒤따르고, 동결된 Java 7/8 런타임은
+import를 구현하지 않습니다.
 
 ### v0.46.0 — `LIST_DIR`: 종류와 숨김 항목 옵션
 

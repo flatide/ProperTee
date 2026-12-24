@@ -1,4 +1,4 @@
-# ProperTee Language Specification v0.46.0
+# ProperTee Language Specification v0.47.0
 
 ## Overview
 
@@ -613,8 +613,8 @@ The rule applies to **every** all-uppercase name, not just names that currently 
 
 ## Imports and Modules
 
-Imports let an entry script call reusable functions from another ProperTee source without exposing
-that source's globals:
+Imports let a script call reusable functions from another ProperTee source without exposing that
+source's globals:
 
 ```
 import util.file as file
@@ -624,6 +624,9 @@ file::init("/data")
 text = file::read("input.txt")
 ```
 
+The script that is run is the **entry**; a source it imports is a **module**. A module can import
+other modules itself (spec v0.47.0, [Modules that import](#modules-that-import)).
+
 ### Syntax and load rules
 
 - An import is `import ID ('.' ID)* ('.' N)? as alias`. Segments are unquoted identifiers;
@@ -632,19 +635,19 @@ text = file::read("input.txt")
   `.1` is valid; `.0` and `.01` are invalid.
 - Imports may appear only at the start of a source, before all statements. `import` and `as`
   are reserved words.
-- An imported source may not contain imports. Import depth is exactly one.
-- There is no `library` declaration. Any source with no imports can be either executed directly
-  or imported.
-- Every import is resolved, parsed, and validated before the entry's first statement runs. A
-  missing resolver/module, invalid module, duplicate alias, or duplicate resolved module/version
-  refuses the whole run before output or side effects.
+- There is no `library` declaration. Any source can be either executed directly or imported.
+- Every import, those of the modules included, is resolved, parsed, and validated before the
+  entry's first statement runs. A missing resolver/module, invalid module, duplicate alias or
+  duplicate resolved module/version in one source, or circular import refuses the whole run before
+  output or side effects.
 
 A host resolver maps `(moduleId, requestedVersion)` to immutable source plus a stable source id
 and resolved version. Omitting a version means the host chooses its active/latest version; writing
 `.N` requires that exact version. The reference CLI maps `util.file` to `util/file.N.tee`,
 chooses the greatest numeric `N`, and falls back to `util/file.tee` only when no versioned file
-exists. TeeBox maps the module id directly to `scriptId`, uses the active version when omitted,
-and accepts only numeric script versions.
+exists. It looks below the folder of the entry, or below the one given with `--module-root`. TeeBox
+maps the module id directly to `scriptId`, uses the active version when omitted, and accepts only
+numeric script versions.
 
 ### Execution and visibility
 
@@ -655,11 +658,12 @@ module as in an entry script. This lets the
 same source keep top-level self-test code without running that code when imported. Initialization
 is explicit through an ordinary function such as `file::init(...)`.
 
-Only `alias::function(...)` is visible across the boundary. Imported globals cannot be read or
-written by the entry, and imported code cannot call entry functions or import aliases. Each
-resolved module/version has isolated globals, initially empty, and same-module unqualified helper
-calls resolve within that module. Arguments and return values are deep-copied at the module
-boundary.
+Only `alias::function(...)` is visible across the boundary. A module's globals cannot be read or
+written by the entry or by another module, and a module cannot call the functions of the entry. An
+alias belongs to the source that wrote the import, so each source calls through its own aliases
+only. Each resolved module/version has isolated globals, initially empty, and same-module
+unqualified helper calls resolve within that module. Arguments and return values are deep-copied at
+the module boundary.
 
 A `multi` entry snapshots the entry globals and every loaded module's globals together. A worker
 calling an imported function reads that module snapshot and cannot write module globals, under the
@@ -667,6 +671,51 @@ same purity error as `::` writes in entry functions. Monitor iterations use the 
 and remain excluded from debugging. Debug-capable hosts identify stops, errors, and call sites by
 source id plus line and column, so imported functions—including functions running as workers—can
 be inspected without confusing their lines with the entry source.
+
+### Modules that import
+
+A module imports as the entry does, at the start of its own source (spec v0.47.0):
+
+```
+// report.tee
+import util.file as file
+import util.config as config
+
+function save(text) do
+    file::write(config::output_dir() + "/report.txt", text)
+end
+```
+
+```
+// the entry
+import report as report
+import util.config as config
+
+config::init("/data")
+report::save("done")     // report sees "/data"
+```
+
+- **An alias is the source's own.** `file` above exists only in `report.tee`. The entry calls
+  `file::write(...)` only when it imports `util.file` itself, and may give it another name. A source
+  that calls through an alias it did not import gets `Unknown module alias 'file'`.
+- **A module id means the same in every source of a run.** It is not looked up from the folder of the
+  module that imports: a module `util.report` writes `import util.config as config`, though the two
+  files are side by side. To run `util/report.tee` directly, give the reference CLI the folder that
+  holds `util` with `--module-root`.
+- **A run has one instance of each module/version**, whoever imports it. `config` in the entry and
+  `config` in `report.tee` are the same module with the same globals: what one importer sets with
+  `config::init(...)`, every other one sees. Nothing initializes a module by itself, so the usual
+  place for `init` is the entry.
+- **Another version is another module**, with globals of its own. `util.config.1` and
+  `util.config.2` can be used in one run by different sources, or by one under two aliases.
+- **An import without a version means the same version all through a run.** The host is asked for
+  `util.config` once, and every source that writes it gets that answer.
+- **Modules cannot import each other in a circle**, directly or through others. The run is refused
+  before its first statement, and the error shows the way round:
+  `Circular import: report -> util.config -> report`. What both need goes into a module that they
+  both import.
+- **An error in a module's import is reported in that module**: `Runtime Error at <source id> line
+  1:1: Module 'util.file' was not found`.
 
 
 ## Variable Scope
@@ -2820,6 +2869,31 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.47.0 — a module can import other modules
+
+No grammar change. An imported source could not contain imports, so a module that needed another one
+had to copy its functions, or have the entry call both and pass values between them.
+
+- **An imported source can have imports of its own**, to any depth. See
+  [Modules that import](#modules-that-import).
+- **A run has one instance of each module/version**, whoever imports it, so its globals are shared by
+  all its importers. An import without a version means the same version all through a run.
+- **An alias is visible only in the source that wrote the import.**
+- **A circular import is refused before the first statement**:
+  `Circular import: report -> util.config -> report`.
+
+What changes for existing scripts and hosts:
+
+- Every script that ran before runs the same. A run that was refused with `Imported module '...'
+  cannot contain import statements` now starts.
+- A module that calls an alias it does not import gets `Unknown module alias '...'`, as the entry
+  does; it was `Imported modules cannot call entry import aliases`.
+- A host's module resolver is asked for the imports of the modules too, once per module id and
+  requested version.
+
+The Java 25 and JavaScript runtimes implement this. The Rust runtime follows, and the frozen Java 7/8
+runtime does not implement imports.
 
 ### v0.46.0 — `LIST_DIR`: options for types and hidden entries
 
