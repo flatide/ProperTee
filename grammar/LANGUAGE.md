@@ -1,4 +1,4 @@
-# ProperTee Language Specification v0.47.0
+# ProperTee Language Specification v0.48.0
 
 ## Overview
 
@@ -176,7 +176,7 @@ b.x = 99
 PRINT(a.x)      // 1 — a is unchanged
 ```
 
-This applies everywhere values cross boundaries: variable assignment, property/element assignment, function arguments, loop variables, and thread global snapshots.
+This applies everywhere values cross boundaries: variable assignment, property/element assignment, function arguments, the collection a loop goes over, loop variables, and thread global snapshots.
 
 An assignment computes its right side first and then the target's place, so in `rows.$i = next()` the element set is the one `i` names after `next()` ran (the order is stated since spec v0.37.0; both runtimes already kept it).
 
@@ -494,6 +494,48 @@ end
 loop k, v in {"x": 1, "y": 2} do
     PRINT(k, v)      // x 1, y 2
 end
+```
+
+**A loop goes over a copy of the collection**, taken when it starts (spec v0.48.0). What the body does
+to the collection changes the variable at once, and the variable keeps it after the loop. The loop
+still gives the elements of its start, as they were then:
+
+```
+a = [{"x": 1}, {"x": 2}]
+loop v in a do
+    a.2.x = 9
+    PRINT(v.x, a.2.x)            // 1 9, 2 9
+end
+PRINT(a)                         // [ { "x": 1 }, { "x": 9 } ]
+
+list = [1, 2, 3]
+loop v in list do
+    list = PUSH(list, v * 10)    // three times: what is added is not gone over
+end
+PRINT(list)                      // [ 1, 2, 3, 10, 20, 30 ]
+```
+
+The elements can therefore be changed one by one with the key-value form. In the body `prices.$i` is
+the element as it is now, and `price` is a copy of what it was at the start:
+
+```
+prices = [100, 250]
+loop i, price in prices do
+    prices.$i = price * 2
+end
+PRINT(prices)                    // [ 200, 500 ]
+```
+
+To go over what the body adds as well, count the position in a condition loop:
+
+```
+list = [3]
+i = 1
+loop i <= LEN(list) do
+    if list.$i > 1 then list = PUSH(list, list.$i - 1) end
+    i = i + 1
+end
+PRINT(list)                      // [ 3, 2, 1 ]
 ```
 
 ### Infinite Loops
@@ -1938,7 +1980,7 @@ What sets it apart is *when* the file is read: not at the call, but as the array
 as far as the use needs. A loop over the array reads the file a piece at a time and keeps only the
 current line, and `LEN` counts the lines without keeping any, so a file of any size can be gone
 through with a loop — this is the way to process a large file. Copying the array (assignment,
-arguments, return values, thread snapshots) copies nothing from the file.
+arguments, return values, thread snapshots, the copy a loop goes over) copies nothing from the file.
 
 Using the array **as a whole** — an element (`lines.3`), `SLICE`, `SORT`, `JOIN`, `PRINT`,
 `JSON_FORMAT`, `==`, assigning an element, passing it to an external function, returning it as the
@@ -2235,7 +2277,7 @@ java -jar propertee.jar -p '{"width": 100, "height": 200}' script.tee
 area = width * height    // 20000
 ```
 
-Properties are read-only and sit at the bottom of the variable lookup chain — any local or global variable with the same name takes precedence.
+Properties are read-only and sit at the bottom of the variable lookup chain — any local or global variable with the same name takes precedence. An assignment inside one (`user.score = 110`) writes into a global copy of it, which the script sees under that name from then on; the host's value and `_PROPS` keep what they had.
 
 ### `_PROPS` — all inputs as one object
 
@@ -2869,6 +2911,31 @@ fixed depth of 1000 levels in every runtime ([JSON text](#json-text)).
 ---
 
 ## Changelog
+
+### v0.48.0 — a loop goes over a copy of its collection
+
+No grammar change. The spec did not say what a loop gives when its body changes the collection, and
+the answer depended on the change and on the runtime. A change inside a later element (`a.2.x = 9`)
+reached the loop, an element added did not, and a later element assigned (`a.3 = 9`) reached it on the
+JavaScript runtime but not on Java.
+
+- **A loop goes over a deep copy taken when it starts.** Nothing its body does to the collection, or a
+  function it calls, reaches the loop. The variable is changed at once and stays changed after the
+  loop. See [Loops](#loops).
+- An assignment inside a [built-in property](#built-in-properties) writes into a global copy of it,
+  which is now stated. The JavaScript runtime wrote into the host's own object.
+
+What changes for existing scripts and hosts:
+
+- A script whose loop variable showed a change that the body had made to a later element now gets the
+  element as it was at the start. The current one is read from the collection: `a.$i`.
+- A host of the JavaScript runtime that read a script's changes from the object it had given as a
+  property no longer finds them there: the script returns what it has to tell the host. Nor does the
+  script see what the host changes inside that object during the run: a host function can give it the
+  current value.
+
+The Java 25 and JavaScript runtimes implement this. The Rust runtime follows, and the frozen Java 7/8
+runtime stays as it is.
 
 ### v0.47.0 — a module can import other modules
 

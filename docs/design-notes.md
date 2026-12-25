@@ -4,6 +4,12 @@ Open design questions for the ProperTee language. This file is the **index**; th
 
 Snapshot: **2026-07-05**, spec v0.12.0. Update this file when issues close or new ones are filed.
 
+## Landed — spec v0.48.0: a loop goes over a copy of its collection (2026-12-25)
+
+| Item | Resolution |
+|---|---|
+| The spec did not say what a loop gives when its body changes the collection. Java copied the outer array or object only, so `a.3 = 9` did not reach the loop and `a.2.x = 9` did; JavaScript went over the live collection, so both did (no issue — found while making the JavaScript runtime follow Java, and raised by the user: for a loop to work under concurrency, its array must not change while it runs) | The loop goes over a deep copy taken when it starts; the variable is changed at once and stays changed. **Why a copy and not an error for changing the collection** (chosen by the user): assignment, arguments and thread snapshots all copy, so a loop now follows the same rule; changing the elements one by one (`prices.$i = price * 2`) is what people write and stays possible; and an error would come only when the assignment runs, maybe in a function the body calls, with part of the array already changed. Other threads were never the problem: a worker has its own copy of the globals and of its arguments. **The price** is that a change made in the body is not in the loop variable and nothing says so; the current element is read with the key. The copy takes the time and memory of an assignment, and a `FILE_LINES` array is still streamed. |
+
 ## Landed — spec v0.47.0: a module can import other modules (2026-12-24)
 
 | Item | Resolution |
