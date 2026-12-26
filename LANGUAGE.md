@@ -1765,12 +1765,43 @@ the letters `A` and `Z` on JavaScript.
 | `POP(arr)` | Returns new array with last element removed. Original unchanged. |
 | `CONCAT(arrs...)` | Returns new array concatenating all input arrays |
 | `SLICE(arr, start, [count])` | Returns a sub-array of up to `count` elements starting at `start` (1-based); omit `count` for the rest of the array. Same start+count convention as `SUBSTRING` and `READ_LINES`: `start` must be an integer of 1 or more and `count` an integer of 0 or more (spec v0.34.0), and past the end there are just fewer elements. |
-| `SORT(arr)` | Returns new array sorted ascending. All elements must be the same type (number or string). |
+| `SORT(arr)` | Returns new array sorted ascending. All elements must be the same type (number or string). Strings go in the [order of text](#order-of-text). |
 | `SORT_DESC(arr)` | Returns new array sorted descending. Same type restriction as `SORT`. |
-| `SORT_BY(arr, key)` | Returns new array of objects sorted ascending by the given key. |
+| `SORT_BY(arr, key)` | Returns new array of objects sorted ascending by the given key: numbers by value, strings in the [order of text](#order-of-text). |
 | `SORT_BY_DESC(arr, key)` | Returns new array of objects sorted descending by the given key. |
 | `REVERSE(arr)` | Returns new array with elements in reverse order. No type restriction. |
 | `CONTAINS(arr, item)` | Returns `true` if `item` is an element of `arr` (spec v0.15.0). Elements are compared with `==` — so it is by value and deep for objects/arrays (`CONTAINS([{"a":1}], {"a":1})` → `true`), and strict across types (`CONTAINS([1,2], "2")` → `false`). Same built-in as the string-substring `CONTAINS` above, dispatched on the first argument's type. |
+
+#### Order of Text
+
+`SORT`, `SORT_DESC`, `SORT_BY` and `SORT_BY_DESC` put strings in the order of their **character
+codes**: digits, then capital letters, then small letters, then letters with accents and other
+scripts, with signs and punctuation among them. Hangul comes in dictionary order. The order is the
+same on every machine, whatever its language setting. `LIST_DIR` and `LIST_DIR_NAMES` list names in
+it too.
+
+```
+names = ["banana", "나비", "Cherry", "apple", "가지", "10"]
+PRINT(SORT(names))    // [ '10', 'Cherry', 'apple', 'banana', '가지', '나비' ]
+```
+
+- **Every capital letter comes before every small one.** To sort without regard to case, give each
+  string a small-letter key and sort by that:
+
+  ```
+  rows = []
+  loop name in names do
+      rows = PUSH(rows, {"name": name, "key": LOWERCASE(name)})
+  end
+  loop row in SORT_BY(rows, "key") do
+      PRINT(row.name)    // 10, apple, banana, Cherry, 가지, 나비
+  end
+  ```
+
+- **Digits in a string are characters, not a number**: `"item10"` comes before `"item2"`, and `"10"`
+  before `"2"`. Numbers are sorted by value: `SORT([10, 2])` is `[2, 10]`.
+- The first character that differs decides. A string that is the beginning of another comes before
+  it: `"app"`, `"apple"`. A character here is what `LEN` counts, a UTF-16 code unit.
 
 ### Object Functions
 
@@ -2924,6 +2955,10 @@ JavaScript runtime but not on Java.
   loop. See [Loops](#loops).
 - An assignment inside a [built-in property](#built-in-properties) writes into a global copy of it,
   which is now stated. The JavaScript runtime wrote into the host's own object.
+- The order in which `SORT`, `SORT_DESC`, `SORT_BY` and `SORT_BY_DESC` put strings is now stated too:
+  that of their character codes ([Order of Text](#order-of-text)). The Java and Rust runtimes had it.
+  The JavaScript runtime went by the machine's language setting, so one script gave `apple, Banana`
+  there and `Banana, apple` on Java, and Hangul before or after Latin letters by the machine.
 
 What changes for existing scripts and hosts:
 
@@ -2933,6 +2968,8 @@ What changes for existing scripts and hosts:
   property no longer finds them there: the script returns what it has to tell the host. Nor does the
   script see what the host changes inside that object during the run: a host function can give it the
   current value.
+- On the JavaScript runtime sorted strings come in another order when they differ in case or hold
+  accents, signs or several scripts.
 
 The Java 25 and JavaScript runtimes implement this. The Rust runtime follows, and the frozen Java 7/8
 runtime stays as it is.
